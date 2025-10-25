@@ -9,8 +9,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-
 import io.gatling.javaapi.core.CoreDsl;
 import io.gatling.javaapi.core.ScenarioBuilder;
 import io.gatling.javaapi.core.Session;
@@ -68,17 +66,9 @@ public class TransactionLoadSimulation extends Simulation {
                     HttpDsl.http("create_transaction")
                             .post(String.format("/accounts/%s/transactions", ACCOUNT_ID))
                             .body(CoreDsl.StringBody(
-                                    session -> toJson(createTransactionPayload(session))))
+                                    session -> JsonUtil.toJson(createTransactionPayload(session))))
                             .check(HttpDsl.status().is(Integer.valueOf(200)))
             );
-
-    private String toJson(final Object value) {
-        try {
-            return new ObjectMapper().writeValueAsString(value);
-        } catch (final Exception e) {
-            throw new RuntimeException(e);
-        }
-    }
 
     // Transaction Payload Creator
     private Map<String, Object> createTransactionPayload(final Session session) {
