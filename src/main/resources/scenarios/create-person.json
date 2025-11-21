@@ -1,0 +1,5 @@
+{
+    "scenarioName": "Create Person Scenario",
+    "httpName": "create-person",
+    "endpoint": "/business/command/persons"
+}

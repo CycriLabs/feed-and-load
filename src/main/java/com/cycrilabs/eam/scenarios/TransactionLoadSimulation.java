@@ -1,4 +1,4 @@
-package com.cycrilabs.eam;
+package com.cycrilabs.eam.scenarios;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -8,6 +8,9 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
+
+import com.cycrilabs.eam.JsonUtil;
+import com.cycrilabs.eam.KeycloakAuthenticator;
 
 import io.gatling.javaapi.core.CoreDsl;
 import io.gatling.javaapi.core.ScenarioBuilder;

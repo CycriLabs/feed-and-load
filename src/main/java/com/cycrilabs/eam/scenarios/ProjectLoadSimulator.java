@@ -1,10 +1,14 @@
-package com.cycrilabs.eam;
+package com.cycrilabs.eam.scenarios;
 
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.stream.Stream;
 
+import com.cycrilabs.eam.Connector;
+import com.cycrilabs.eam.JsonUtil;
+import com.cycrilabs.eam.RandomFaker;
+import com.cycrilabs.eam.ScenarioLoader;
 import com.cycrilabs.eam.api.composition.client.business.command.projects.entity.CreateProjectPayloadDTO;
 import com.cycrilabs.eam.bpm.api.processes.entity.ProcessRequestDTO;
 import com.cycrilabs.eam.bpm.api.processes.entity.ProcessRequestMetadataDTO;

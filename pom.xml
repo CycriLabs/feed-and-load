@@ -73,6 +73,11 @@
         </dependency>
         <dependency>
             <groupId>com.cycrilabs.eam</groupId>
+            <artifactId>persons-client</artifactId>
+            <version>${eam.persons.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.cycrilabs.eam</groupId>
             <artifactId>projects-client</artifactId>
             <version>${eam.projects.version}</version>
         </dependency>
