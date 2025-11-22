@@ -19,7 +19,7 @@ import io.gatling.javaapi.core.Session;
 import io.gatling.javaapi.core.Simulation;
 import net.datafaker.Faker;
 
-public class PersonLoadScenario extends Simulation {
+public class CreatePersonsFeedScenario extends Simulation {
     private static Iterator<Map<String, Object>> feed() {
         final Faker faker = new Faker();
         return Stream.generate(() -> {
@@ -47,8 +47,8 @@ public class PersonLoadScenario extends Simulation {
 
     // Scenario Definition
     private final ScenarioBuilder scn = ScenarioLoader.createScenarioBuilder("create-person.json",
-            PersonLoadScenario::feed,
-            PersonLoadScenario::bodyCreator);
+            CreatePersonsFeedScenario::feed,
+            CreatePersonsFeedScenario::bodyCreator);
 
     {
         setUp(

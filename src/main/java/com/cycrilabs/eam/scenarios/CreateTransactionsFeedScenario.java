@@ -20,7 +20,7 @@ import io.gatling.javaapi.http.HttpDsl;
 import io.gatling.javaapi.http.HttpProtocolBuilder;
 import net.datafaker.Faker;
 
-public class TransactionLoadSimulation extends Simulation {
+public class CreateTransactionsFeedScenario extends Simulation {
     // Keycloak Configuration
     private static final String AUTH_SERVER_URL = "http://localhost:8080";
     private static final String REALM = "eam";
