@@ -10,8 +10,8 @@ import com.cycrilabs.eam.JsonUtil;
 import com.cycrilabs.eam.ScenarioLoader;
 import com.cycrilabs.eam.bpm.api.processes.entity.ProcessRequestDTO;
 import com.cycrilabs.eam.bpm.api.processes.entity.ProcessRequestMetadataDTO;
-import com.cycrilabs.eam.persons.client.persons.entity.CreatePersonDTO;
-import com.cycrilabs.eam.persons.client.persons.entity.PersonType;
+import com.cycrilabs.eam.persons.api.persons.entity.CreatePersonDTO;
+import com.cycrilabs.eam.persons.api.persons.entity.PersonType;
 
 import io.gatling.javaapi.core.CoreDsl;
 import io.gatling.javaapi.core.ScenarioBuilder;
@@ -26,7 +26,8 @@ public class CreatePersonsFeedScenario extends Simulation {
                     final Map<String, Object> fakeData = new HashMap<>();
                     fakeData.put("firstName", faker.name().firstName());
                     fakeData.put("lastName", faker.name().lastName());
-                    fakeData.put("email", fakeData.get("firstName") + "." + fakeData.get("lastName") + "@cycrilabs.com".toLowerCase());
+                    fakeData.put("email", fakeData.get("firstName") + "." + fakeData.get("lastName")
+                            + "@cycrilabs.com".toLowerCase());
                     return fakeData;
                 })
                 .iterator();

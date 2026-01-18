@@ -9,13 +9,13 @@ import com.cycrilabs.eam.Connector;
 import com.cycrilabs.eam.JsonUtil;
 import com.cycrilabs.eam.RandomFaker;
 import com.cycrilabs.eam.ScenarioLoader;
-import com.cycrilabs.eam.api.composition.client.business.command.projects.entity.CreateProjectPayloadDTO;
+import com.cycrilabs.eam.api.composition.api.business.command.projects.entity.CreateProjectPayloadDTO;
 import com.cycrilabs.eam.bpm.api.processes.entity.ProcessRequestDTO;
 import com.cycrilabs.eam.bpm.api.processes.entity.ProcessRequestMetadataDTO;
-import com.cycrilabs.eam.business.identifiers.client.definitions.entity.CreateBusinessIdentifierDefinitionDTO;
-import com.cycrilabs.eam.projects.client.projects.entity.CreateProjectDTO;
-import com.cycrilabs.eam.projects.client.projects.entity.ProjectState;
-import com.cycrilabs.eam.projects.client.projects.entity.ProjectType;
+import com.cycrilabs.eam.business.identifiers.api.definitions.entity.CreateBusinessIdentifierDefinitionDTO;
+import com.cycrilabs.eam.projects.api.projects.entity.CreateProjectDTO;
+import com.cycrilabs.eam.projects.api.projects.entity.ProjectState;
+import com.cycrilabs.eam.projects.api.projects.entity.ProjectType;
 
 import io.gatling.javaapi.core.CoreDsl;
 import io.gatling.javaapi.core.ScenarioBuilder;

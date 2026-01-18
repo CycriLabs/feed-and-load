@@ -14,24 +14,25 @@
 
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
-        <eam.accouning.version>1.2.1-SNAPSHOT</eam.accouning.version>
-        <eam.ai-nexus.version>1.1.1-SNAPSHOT</eam.ai-nexus.version>
-        <eam.attachments.version>1.2.1-SNAPSHOT</eam.attachments.version>
-        <eam.audits.version>1.0.1-SNAPSHOT</eam.audits.version>
-        <eam.blog.version>0.7.1-SNAPSHOT</eam.blog.version>
-        <eam.business-identifiers.version>0.5.1-SNAPSHOT</eam.business-identifiers.version>
-        <eam.comments.version>0.4.1-SNAPSHOT</eam.comments.version>
-        <eam.notes.version>1.0.1-SNAPSHOT</eam.notes.version>
-        <eam.persons.version>1.0.1-SNAPSHOT</eam.persons.version>
-        <eam.projects.version>0.8.1-SNAPSHOT</eam.projects.version>
-        <eam.time-logs.version>1.0.1-SNAPSHOT</eam.time-logs.version>
-        <eam.api-composition.version>1.0.1-SNAPSHOT</eam.api-composition.version>
+        <eam.api.version>1.0.0-SNAPSHOT</eam.api.version>
 
         <gatling.version>3.14.6</gatling.version>
         <jackson.version>2.15.2</jackson.version>
         <faker.version>2.4.2</faker.version>
         <gatling-maven-plugin.version>4.11.0</gatling-maven-plugin.version>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.cycrilabs.eam</groupId>
+                <artifactId>eam-api-parent</artifactId>
+                <version>${eam.api.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -57,29 +58,24 @@
 
         <dependency>
             <groupId>com.cycrilabs.eam</groupId>
-            <artifactId>api-composition-client</artifactId>
-            <version>${eam.api-composition.version}</version>
+            <artifactId>bpm-api</artifactId>
         </dependency>
         <dependency>
             <groupId>com.cycrilabs.eam</groupId>
-            <artifactId>bpm-api</artifactId>
-            <version>${eam.api-composition.version}</version>
+            <artifactId>api-composition-api</artifactId>
         </dependency>
 
         <dependency>
             <groupId>com.cycrilabs.eam</groupId>
-            <artifactId>business-identifiers-client</artifactId>
-            <version>${eam.business-identifiers.version}</version>
+            <artifactId>business-identifiers-api</artifactId>
         </dependency>
         <dependency>
             <groupId>com.cycrilabs.eam</groupId>
-            <artifactId>persons-client</artifactId>
-            <version>${eam.persons.version}</version>
+            <artifactId>persons-api</artifactId>
         </dependency>
         <dependency>
             <groupId>com.cycrilabs.eam</groupId>
-            <artifactId>projects-client</artifactId>
-            <version>${eam.projects.version}</version>
+            <artifactId>projects-api</artifactId>
         </dependency>
     </dependencies>
 
