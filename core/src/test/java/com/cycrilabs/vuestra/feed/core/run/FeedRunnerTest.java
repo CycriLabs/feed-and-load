@@ -1,0 +1,172 @@
+package com.cycrilabs.vuestra.feed.core.run;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import com.cycrilabs.vuestra.feed.core.FakeVuestra;
+import com.cycrilabs.vuestra.feed.core.FakeVuestra.Reply;
+import com.cycrilabs.vuestra.feed.core.auth.AuthenticationException;
+import com.cycrilabs.vuestra.feed.core.report.RunReport;
+import com.cycrilabs.vuestra.feed.core.scenario.persons.PersonsScenario;
+import com.cycrilabs.vuestra.feed.core.scenario.transactions.TransactionsScenario;
+
+class FeedRunnerTest {
+    private final FeedRunner runner = new FeedRunner();
+    private FakeVuestra vuestra;
+
+    @BeforeEach
+    void startFake() throws Exception {
+        vuestra = new FakeVuestra();
+    }
+
+    @AfterEach
+    void stopFake() {
+        vuestra.close();
+    }
+
+    @Test
+    void sendsAllRequestsAndCountsStatuses() throws Exception {
+        final AtomicInteger calls = new AtomicInteger();
+        vuestra.api(request -> calls.incrementAndGet() % 2 == 0
+                ? new Reply(409, "{\"message\":\"duplicate\"}")
+                : new Reply(201, "{}"));
+        final AtomicInteger notified = new AtomicInteger();
+
+        final RunReport report = runner.start(request(20, 4, 0),
+                (result, progress) -> notified.incrementAndGet()).await();
+
+        assertThat(report.summary().completed()).isEqualTo(20);
+        assertThat(report.summary().succeeded()).isEqualTo(10);
+        assertThat(report.summary().failed()).isEqualTo(10);
+        assertThat(report.statusCounts()).containsExactly(Map.entry("201", 10L),
+                Map.entry("409", 10L));
+        assertThat(report.topErrors(5)).containsExactly(
+                Map.entry("{\"message\":\"duplicate\"}", 10L));
+        assertThat(report.results()).extracting(RequestResult::sequence)
+                .containsExactly(0L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L,
+                        15L, 16L, 17L, 18L, 19L);
+        assertThat(report.cancelled()).isFalse();
+        assertThat(notified).hasValue(20);
+        assertThat(vuestra.requests()).allSatisfy(received -> {
+            assertThat(received.path()).isEqualTo("/business/command/persons");
+            assertThat(received.authorization()).isEqualTo("Bearer token-1");
+        });
+        assertThat(vuestra.tokensIssued()).isEqualTo(1);
+    }
+
+    @Test
+    void neverExceedsConcurrency() throws Exception {
+        final AtomicInteger inFlight = new AtomicInteger();
+        final AtomicInteger maxInFlight = new AtomicInteger();
+        vuestra.api(request -> {
+            maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+            sleep(Duration.ofMillis(30));
+            inFlight.decrementAndGet();
+            return new Reply(201, "{}");
+        });
+
+        final RunReport report = runner.start(request(15, 3, 0), RunListener.NONE).await();
+
+        assertThat(report.summary().succeeded()).isEqualTo(15);
+        assertThat(maxInFlight.get()).isBetween(2, 3);
+    }
+
+    @Test
+    void pacesRequestsToRate() throws Exception {
+        final RunReport report = runner.start(request(11, 5, 20), RunListener.NONE).await();
+
+        // 11 requests at 20/s start over 10 intervals of 50 ms
+        assertThat(report.summary().durationSeconds()).isGreaterThanOrEqualTo(0.5);
+        assertThat(report.summary().succeeded()).isEqualTo(11);
+    }
+
+    @Test
+    void failsBeforeTheFirstRequestWhenLoginIsRejected() {
+        vuestra.loginStatus(401);
+
+        final RunHandle handle = runner.start(request(5, 1, 0), RunListener.NONE);
+
+        assertThatThrownBy(handle::await)
+                .isInstanceOf(ExecutionException.class)
+                .cause()
+                .isInstanceOf(AuthenticationException.class)
+                .hasMessageContaining("HTTP 401");
+        assertThat(vuestra.requests()).isEmpty();
+    }
+
+    @Test
+    void retriesOnceWithFreshTokenWhenRejected() throws Exception {
+        vuestra.api(request -> "Bearer token-1".equals(request.authorization())
+                ? new Reply(401, "")
+                : new Reply(201, "{}"));
+
+        final RunReport report = runner.start(request(1, 1, 0), RunListener.NONE).await();
+
+        assertThat(report.summary().succeeded()).isEqualTo(1);
+        assertThat(vuestra.tokensIssued()).isEqualTo(2);
+    }
+
+    @Test
+    void urlEncodesCredentials() throws Exception {
+        final RunRequest request = new RunRequest(vuestra.environment("p&ss=w+rd"),
+                new PersonsScenario(), 1, 1, 0, Map.of());
+
+        runner.start(request, RunListener.NONE).await();
+
+        assertThat(vuestra.loginForms()).singleElement()
+                .satisfies(form -> assertThat(form)
+                        .containsEntry("password", "p&ss=w+rd")
+                        .containsEntry("username", "alice@maildrop.cc")
+                        .containsEntry("grant_type", "password"));
+    }
+
+    @Test
+    void cancelStopsStartingRequests() throws Exception {
+        final RunHandle handle = runner.start(request(1000, 2, 20), RunListener.NONE);
+        Thread.sleep(300);
+
+        handle.cancel();
+        final RunReport report = handle.await();
+
+        assertThat(report.cancelled()).isTrue();
+        assertThat(report.summary().completed()).isBetween(1, 20);
+        assertThat(report.summary().failed()).isZero();
+    }
+
+    @Test
+    void rejectsInvalidParametersBeforeStarting() {
+        final RunRequest unknown = new RunRequest(vuestra.environment(), new PersonsScenario(), 1,
+                1, 0, Map.of("colour", "blue"));
+        final RunRequest missing = new RunRequest(vuestra.environment(),
+                new TransactionsScenario(), 1, 1, 0, Map.of());
+
+        assertThatThrownBy(() -> runner.start(unknown, RunListener.NONE))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unknown parameter 'colour'");
+        assertThatThrownBy(() -> runner.start(missing, RunListener.NONE))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("requires the parameter 'account-id'");
+    }
+
+    private RunRequest request(final int count, final int concurrency, final double rate) {
+        return new RunRequest(vuestra.environment(), new PersonsScenario(), count, concurrency,
+                rate, Map.of());
+    }
+
+    private static void sleep(final Duration duration) {
+        try {
+            Thread.sleep(duration);
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}

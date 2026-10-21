@@ -1,5 +1,0 @@
-{
-    "scenarioName": "Create Project Scenario",
-    "httpName": "create-project",
-    "endpoint": "/business/command/projects"
-}

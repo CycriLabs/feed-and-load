@@ -4,88 +4,124 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.cycrilabs.eam</groupId>
-    <artifactId>feed-and-load</artifactId>
+    <groupId>com.cycrilabs.vuestra</groupId>
+    <artifactId>feed-and-load-parent</artifactId>
     <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>Feed and Load :: ${project.artifactId}</name>
+    <description>Feeds generated data into the Vuestra platform</description>
+
+    <modules>
+        <module>core</module>
+        <module>cli</module>
+        <module>gui</module>
+    </modules>
 
     <properties>
-        <maven.compiler.source>21</maven.compiler.source>
-        <maven.compiler.target>21</maven.compiler.target>
-
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.release>25</maven.compiler.release>
 
-        <eam.api.version>1.0.0-SNAPSHOT</eam.api.version>
+        <!-- Quarkus: quarkus-desktop 0.2.1 is built against Quarkus 3.40.1 -->
+        <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
+        <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
+        <quarkus.platform.version>3.40.1</quarkus.platform.version>
+        <quarkus-desktop.version>0.2.1</quarkus-desktop.version>
+        <!-- /Quarkus -->
 
-        <gatling.version>3.14.6</gatling.version>
-        <jackson.version>2.15.2</jackson.version>
-        <faker.version>2.4.2</faker.version>
-        <gatling-maven-plugin.version>4.11.0</gatling-maven-plugin.version>
+        <!-- Vuestra -->
+        <vuestra.platform.version>999-SNAPSHOT</vuestra.platform.version>
+        <!-- /Vuestra -->
+
+        <!-- Dependency versions -->
+        <datafaker.version>2.7.0</datafaker.version>
+        <assertj-core.version>3.27.7</assertj-core.version>
+        <!-- /Dependency versions -->
+
+        <!-- Plugin versions -->
+        <version.compiler.plugin>3.15.0</version.compiler.plugin>
+        <version.surefire.plugin>3.5.4</version.surefire.plugin>
+        <version.jandex.plugin>3.6.0</version.jandex.plugin>
+        <!-- /Plugin versions -->
     </properties>
 
     <dependencyManagement>
         <dependencies>
+            <!-- Quarkus must come first so it wins over the Quarkus version the Vuestra parent imports -->
             <dependency>
-                <groupId>com.cycrilabs.eam</groupId>
-                <artifactId>eam-api-parent</artifactId>
-                <version>${eam.api.version}</version>
+                <groupId>${quarkus.platform.group-id}</groupId>
+                <artifactId>${quarkus.platform.artifact-id}</artifactId>
+                <version>${quarkus.platform.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.cycrilabs.vuestra</groupId>
+                <artifactId>platform-parent</artifactId>
+                <version>${vuestra.platform.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <dependency>
+                <groupId>com.cycrilabs.vuestra</groupId>
+                <artifactId>feed-and-load-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>io.quarkiverse.desktop</groupId>
+                <artifactId>quarkus-desktop-swing</artifactId>
+                <version>${quarkus-desktop.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>net.datafaker</groupId>
+                <artifactId>datafaker</artifactId>
+                <version>${datafaker.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.assertj</groupId>
+                <artifactId>assertj-core</artifactId>
+                <version>${assertj-core.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
 
-    <dependencies>
-        <dependency>
-            <groupId>io.gatling.highcharts</groupId>
-            <artifactId>gatling-charts-highcharts</artifactId>
-            <version>${gatling.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>io.gatling</groupId>
-            <artifactId>gatling-app</artifactId>
-            <version>${gatling.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
-            <version>${jackson.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>net.datafaker</groupId>
-            <artifactId>datafaker</artifactId>
-            <version>${faker.version}</version>
-        </dependency>
-
-        <dependency>
-            <groupId>com.cycrilabs.eam</groupId>
-            <artifactId>bpm-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.cycrilabs.eam</groupId>
-            <artifactId>api-composition-api</artifactId>
-        </dependency>
-
-        <dependency>
-            <groupId>com.cycrilabs.eam</groupId>
-            <artifactId>business-identifiers-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.cycrilabs.eam</groupId>
-            <artifactId>persons-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.cycrilabs.eam</groupId>
-            <artifactId>projects-api</artifactId>
-        </dependency>
-    </dependencies>
-
     <build>
-        <plugins>
-            <plugin>
-                <groupId>io.gatling</groupId>
-                <artifactId>gatling-maven-plugin</artifactId>
-                <version>${gatling-maven-plugin.version}</version>
-            </plugin>
-        </plugins>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>${version.compiler.plugin}</version>
+                    <configuration>
+                        <parameters>true</parameters>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>${version.surefire.plugin}</version>
+                </plugin>
+                <plugin>
+                    <groupId>io.smallrye</groupId>
+                    <artifactId>jandex-maven-plugin</artifactId>
+                    <version>${version.jandex.plugin}</version>
+                </plugin>
+                <plugin>
+                    <groupId>${quarkus.platform.group-id}</groupId>
+                    <artifactId>quarkus-maven-plugin</artifactId>
+                    <version>${quarkus.platform.version}</version>
+                    <extensions>true</extensions>
+                    <executions>
+                        <execution>
+                            <goals>
+                                <goal>build</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+            </plugins>
+        </pluginManagement>
     </build>
 </project>
