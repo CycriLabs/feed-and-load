@@ -9,30 +9,22 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.ThreadLocalRandom;
 
-import com.cycrilabs.vuestra.feed.core.auth.AuthenticationException;
 import com.cycrilabs.vuestra.feed.core.auth.KeycloakTokenProvider;
 import com.cycrilabs.vuestra.feed.core.auth.TokenProvider;
 import com.cycrilabs.vuestra.feed.core.http.ApiClient;
-import com.cycrilabs.vuestra.feed.core.http.Json;
 import com.cycrilabs.vuestra.feed.core.report.RunReport;
 import com.cycrilabs.vuestra.feed.core.scenario.FeedRequest;
-import com.cycrilabs.vuestra.feed.core.scenario.Scenario;
-import com.cycrilabs.vuestra.feed.core.scenario.ScenarioContext;
-
-import net.datafaker.Faker;
 
 /**
  * Feeds the records of a scenario into an environment.
  * <p>
- * A single dispatcher thread generates the requests in order and paces them to the requested
- * rate; each request is then sent on its own virtual thread, at most {@code concurrency} at once.
+ * After the login and the setup requests of the scenario, a single dispatcher thread generates the
+ * requests in order and paces them to the requested rate; each request is then sent on its own
+ * virtual thread, at most {@code concurrency} at once.
  */
 public final class FeedRunner {
     private static final int MAX_ERROR_LENGTH = 500;
-    private static final String RUN_TAG_CHARACTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
-    private static final int RUN_TAG_LENGTH = 4;
 
     private final HttpClient httpClient;
 
@@ -65,17 +57,17 @@ public final class FeedRunner {
     }
 
     private RunReport execute(final RunRequest request, final Map<String, String> parameters,
-            final RunListener listener, final RunHandle handle) {
+            final RunListener listener, final RunHandle handle)
+            throws IOException, InterruptedException {
         final TokenProvider tokenProvider =
                 new KeycloakTokenProvider(httpClient, request.environment());
         // Fail before the first request if the login does not work
         tokenProvider.accessToken();
         final ApiClient apiClient =
                 new ApiClient(httpClient, request.environment(), tokenProvider);
+        final ScenarioSession session =
+                ScenarioSession.open(request.scenario(), parameters, apiClient);
 
-        final Scenario scenario = request.scenario();
-        final Faker faker = new Faker();
-        final String runTag = runTag();
         final RunRecorder recorder = new RunRecorder(request.count(), listener);
         final Semaphore permits = new Semaphore(request.concurrency());
         final long intervalNanos = request.ratePerSecond() > 0
@@ -93,11 +85,8 @@ public final class FeedRunner {
 
                     final long sequence = i;
                     final FeedRequest feedRequest;
-                    final String json;
                     try {
-                        feedRequest = scenario.next(
-                                new ScenarioContext(faker, runTag, sequence, parameters));
-                        json = Json.write(feedRequest.body());
+                        feedRequest = session.next(sequence);
                     } catch (final RuntimeException e) {
                         permits.release();
                         recorder.record(new RequestResult(sequence, Instant.now(),
@@ -108,7 +97,7 @@ public final class FeedRunner {
 
                     executor.execute(() -> {
                         try {
-                            recorder.record(send(apiClient, sequence, feedRequest.path(), json));
+                            recorder.record(send(apiClient, sequence, feedRequest));
                         } finally {
                             permits.release();
                         }
@@ -121,21 +110,21 @@ public final class FeedRunner {
             }
         }
 
-        return RunReport.of(request, parameters, runTag, startedAt, Instant.now(),
+        return RunReport.of(request, parameters, session.runTag(), startedAt, Instant.now(),
                 interrupted || handle.isCancelled(), recorder.results());
     }
 
     private static RequestResult send(final ApiClient apiClient, final long sequence,
-            final String path, final String json) {
+            final FeedRequest request) {
         final Instant startedAt = Instant.now();
         final long startNanos = System.nanoTime();
         try {
-            final HttpResponse<String> response = apiClient.post(path, json);
+            final HttpResponse<String> response = apiClient.send(request);
             final int status = response.statusCode();
             final String error = status >= 200 && status < 300 ? null
                     : abbreviate(response.body().isBlank() ? "HTTP " + status : response.body());
             return new RequestResult(sequence, startedAt, status, millisSince(startNanos), error);
-        } catch (final IOException | AuthenticationException e) {
+        } catch (final IOException | RuntimeException e) {
             return new RequestResult(sequence, startedAt, RequestResult.NO_RESPONSE,
                     millisSince(startNanos), abbreviate(describe(e)));
         } catch (final InterruptedException e) {
@@ -165,14 +154,5 @@ public final class FeedRunner {
     private static String abbreviate(final String value) {
         return value.length() <= MAX_ERROR_LENGTH ? value
                 : value.substring(0, MAX_ERROR_LENGTH) + "…";
-    }
-
-    private static String runTag() {
-        final StringBuilder tag = new StringBuilder(RUN_TAG_LENGTH);
-        for (int i = 0; i < RUN_TAG_LENGTH; i++) {
-            tag.append(RUN_TAG_CHARACTERS.charAt(
-                    ThreadLocalRandom.current().nextInt(RUN_TAG_CHARACTERS.length())));
-        }
-        return tag.toString();
     }
 }

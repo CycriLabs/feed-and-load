@@ -2,10 +2,14 @@ package com.cycrilabs.vuestra.feed.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+
 import org.junit.jupiter.api.Test;
 
 import io.quarkus.test.junit.main.Launch;
 import io.quarkus.test.junit.main.LaunchResult;
+import io.quarkus.test.junit.main.QuarkusMainLauncher;
 import io.quarkus.test.junit.main.QuarkusMainTest;
 
 @QuarkusMainTest
@@ -16,6 +20,7 @@ class FeedCommandTest {
         assertThat(result.getOutput())
                 .contains("persons", "projects", "transactions")
                 .contains("-P account-id=…  ID of the account to book into (required)")
+                .contains("-P email-domain=…  Domain of the email addresses (default: cycrilabs.com)")
                 .contains("local          http://localhost:3333 as alice@maildrop.cc (default)");
     }
 
@@ -37,5 +42,56 @@ class FeedCommandTest {
     void rejectsUnknownEnvironments(final LaunchResult result) {
         assertThat(result.getErrorOutput())
                 .contains("Unknown environment 'staging', known environments: [local]");
+    }
+
+    @Test
+    @Launch(value = { "render", "persons", "-n", "2", "-P", "email-domain=example.org" })
+    void rendersRequestsWithoutSendingThem(final LaunchResult result) {
+        assertThat(result.getOutput())
+                .contains("### Record 0", "### Record 1")
+                .contains("POST /business/command/persons")
+                .contains("Content-Type: application/json")
+                .contains("\"personType\" : \"NATURAL\"")
+                .containsPattern("\"email\" : \"[a-z0-9]+\\.[a-z0-9]+\\.[a-z0-9]{4}1@example\\.org\"");
+    }
+
+    @Test
+    void importsRendersExportsAndDeletesScenarioFiles(final QuarkusMainLauncher launcher)
+            throws Exception {
+        final Path directory = Files.createDirectories(Path.of("target/cli-test"));
+        final Path file = Files.writeString(directory.resolve("ping.http"), """
+                # @description Pings the API
+                # @param id default=42 The id
+                GET /ping/{{id}}
+                """);
+
+        assertThat(launcher.launch("scenario", "import", file.toString()).exitCode()).isZero();
+        final LaunchResult again = launcher.launch("scenario", "import", file.toString());
+        assertThat(again.exitCode()).isEqualTo(2);
+        assertThat(again.getErrorOutput()).contains("already exists");
+
+        assertThat(launcher.launch("list").getOutput()).contains("ping           Pings the API [");
+        assertThat(launcher.launch("render", "ping").getOutput()).contains("GET /ping/42");
+        assertThat(launcher.launch("scenario", "export", "ping").getOutput())
+                .contains("# @description Pings the API");
+
+        assertThat(launcher.launch("scenario", "delete", "ping").exitCode()).isZero();
+        assertThat(launcher.launch("render", "ping").getErrorOutput())
+                .contains("Unknown scenario 'ping'");
+    }
+
+    @Test
+    void reportsInvalidScenarioFiles(final QuarkusMainLauncher launcher) throws Exception {
+        final Path file = Files.writeString(
+                Files.createDirectories(Path.of("target/cli-test")).resolve("typo.http"),
+                "POST /persons/{{nmae}}\n");
+
+        final LaunchResult imported = launcher.launch("scenario", "import", file.toString());
+        assertThat(imported.exitCode()).isEqualTo(2);
+        assertThat(imported.getErrorOutput()).contains("Line 1: {{nmae}}: Unknown variable 'nmae'");
+
+        final LaunchResult rendered = launcher.launch("render", file.toString());
+        assertThat(rendered.exitCode()).isEqualTo(2);
+        assertThat(rendered.getErrorOutput()).contains("Unknown variable 'nmae'");
     }
 }

@@ -34,23 +34,6 @@
         </dependency>
 
         <dependency>
-            <groupId>com.cycrilabs.vuestra</groupId>
-            <artifactId>orchestrator-api</artifactId>
-            <exclusions>
-                <!-- Only the DTOs are used; the validator would turn the CLI and GUI into
-                     Hibernate Validator applications -->
-                <exclusion>
-                    <groupId>io.quarkus</groupId>
-                    <artifactId>quarkus-hibernate-validator</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
-        <dependency>
-            <groupId>jakarta.validation</groupId>
-            <artifactId>jakarta.validation-api</artifactId>
-        </dependency>
-
-        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>

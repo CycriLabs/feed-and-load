@@ -7,14 +7,11 @@ projects and transactions.
 
 | Module | What it is |
 |---|---|
-| `core` | The runner: Keycloak login, scenarios that generate the requests (with [Datafaker](https://www.datafaker.net/)), concurrency and rate limiting on virtual threads, and the run report. Plain Java, uses the DTOs of the Vuestra `*-api` modules. |
+| `core` | The runner: Keycloak login, `.http` scenario files whose placeholders are filled in with [Datafaker](https://www.datafaker.net/) and data from the server, concurrency and rate limiting on virtual threads, and the run report. Plain Java. |
 | `cli` | Quarkus + picocli command line around the core. |
 | `gui` | Quarkus + [Quarkus Desktop](https://github.com/quarkiverse/quarkus-desktop) Swing window around the core. |
 
 ## Building
-
-The Vuestra API artifacts (`999-SNAPSHOT`) must be installed locally, so build `vuestra` first
-(`mvn install` there). Then:
 
 ```shell
 mvn install
@@ -35,7 +32,16 @@ feed-and-load run persons -n 200                      # 200 persons, 10 requests
 feed-and-load run projects -n 50 -c 2 -r 5            # at most 2 in flight and 5 per second
 feed-and-load run transactions -n 100 -P account-id=<uuid> -P from=2025-01-01 -P to=2025-03-31 \
   --report target/reports/transactions.json
+feed-and-load run ./contracts.http -n 10              # a scenario file that is not imported
+
+feed-and-load render persons -n 3                     # print the requests instead of sending them
+feed-and-load scenario import contracts.http          # copy into the scenarios directory
+feed-and-load scenario export persons -o persons.http # also works for bundled scenarios
+feed-and-load scenario delete contracts
 ```
+
+`render` sends only the setup requests of a scenario (see below), so it needs no login for a
+scenario without them.
 
 The exit code is `0` when all requests succeeded, `3` when some failed, `2` for invalid arguments
 and `1` when the run could not start (e.g. the login failed). Ctrl+C stops starting new requests,
@@ -51,19 +57,102 @@ Pick the environment and scenario, the number of records, concurrency, rate and 
 parameters, then start. Failures are listed as they happen; after the run the summary is shown
 and the full report can be saved as JSON.
 
+The *Scenarios* tab lists the scenarios and edits their files: new, import, export, save, delete,
+and *Preview*, which fills in one request with the environment and parameters of the *Run* tab.
+Saving checks the file first; invalid files are listed with their error.
+
 ## Scenarios
+
+A scenario is a `.http` file in the format of the
+[IntelliJ HTTP client](https://www.jetbrains.com/help/idea/http-client-in-product-code-editor.html),
+so it can be written and tried out there as well. Three come with the tool:
 
 | Scenario | Endpoint | Parameters |
 |---|---|---|
 | `persons` | `POST /business/command/persons` | `email-domain` (default `cycrilabs.com`) |
 | `projects` | `POST /business/command/projects` | – |
-| `transactions` | `POST /business/command/accounting/accounts/{account-id}/transactions` | `account-id` (required), `category-id`, `from`, `to` (default: the last 90 days) |
+| `transactions` | `POST /business/command/accounting/accounts/{account-id}/transactions` | `account-id` (required), `category-id`, `to` (default: today), `from` (default: 90 days before `to`) |
 
-Each run has a random four-character run tag. Combined with the record number it makes values
-that must be unique, such as emails (`ada.lovelace.k3f912@cycrilabs.com`) and project identifier
-patterns (`ACMK3F912`), unique across runs.
+Further scenarios are files in `~/.feed-and-load/scenarios` (see [Configuration](#configuration)),
+the scenario id is the file name. A file named like a bundled scenario replaces it; deleting the
+file brings the bundled one back. The files are read for every command, so changes made in
+IntelliJ need no restart.
 
-A new scenario implements `core/.../scenario/Scenario` and is added to `Scenarios`.
+### Format
+
+```http
+# @description Creates contracts for random natural persons
+# @param account-id required uuid ID of the account
+# @param to date default={{$today}} Last start date
+# @param from date default={{to | minusDays(30)}} First start date
+
+### Persons to pick from, requested once before the first record
+# @setup persons
+GET /business/query/persons?size=200
+
+### The request sent for every record
+# @let holder = {{persons | path('$.content[?(@.type == "NATURAL")]') | pick}}
+# @let amount = {{$random.float(100, 5000) | round(2)}}
+POST /business/command/accounts/{{account-id}}/contracts
+Content-Type: application/json
+
+{
+  "data": {
+    "holderId": "{{holder | path('$.id')}}",
+    "holderName": "{{holder | path('$.lastName') | upper}}",
+    "reference": "C-{{$unique | upper}}",
+    "amount": {{amount}},
+    "start": "{{$random.date(from, to)}}",
+    "note": {{$random.oneOf('urgent', null) | json}}
+  },
+  "metadata": {}
+}
+```
+
+(The endpoints are made up.) Requests are separated by `###`. The `@` tags are comments, so
+IntelliJ ignores them:
+
+| Tag | Meaning |
+|---|---|
+| `@description TEXT` | Shown by `list` and in the GUI |
+| `@param NAME [required] [uuid\|date] [default=VALUE] DESCRIPTION` | A parameter, given with `-P NAME=VALUE`. A default may be a placeholder and refer to the parameters before it; quote it if it has spaces. |
+| `@setup NAME` | The request is sent once before the first record; its JSON response is available as `NAME`. A failing setup request stops the run before the first record. |
+| `@let NAME = VALUE` | A value per record, e.g. to use the same generated name twice |
+
+Exactly one request has no `@setup`: it is sent for every record. Its URL is a path of the API,
+or an absolute URL, e.g. `{{apiUrl}}/…`. JSON is the default content type, and placeholders
+within a JSON body are escaped, so `"{{name}}"` stays valid JSON when the name has quotes.
+
+### Placeholders
+
+| Placeholder | Value |
+|---|---|
+| `{{name}}` | A parameter, `@let`, `@setup` response or `apiUrl` |
+| `{{$random.name.firstName}}`, `{{$random.company.name}}`, `{{$random.number.numberBetween(1, 10)}}` | Any [Datafaker](https://www.datafaker.net/documentation/providers/) provider and method, as in IntelliJ |
+| `{{$random.expression("#{Name.first_name} #{numerify '###'}")}}` | A Datafaker expression |
+| `{{$random.integer(from, to)}}`, `{{$random.float(from, to)}}` | A number from `from` (inclusive) to `to` (exclusive) |
+| `{{$random.oneOf('A', 'B', 'C')}}` | One of the values |
+| `{{$random.date(from, to)}}`, `{{$random.dateTime(from, to)}}` | A date, or a date and time in UTC, between two dates (inclusive) |
+| `{{$random.uuid}}`, `{{$random.alphabetic(n)}}`, `{{$random.alphanumeric(n)}}`, `{{$random.hexadecimal(n)}}`, `{{$random.email}}` | As in IntelliJ |
+| `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$today}}` | As in IntelliJ, plus today's date |
+| `{{$unique}}`, `{{$runTag}}`, `{{$sequence}}` | Each run has a random four-character run tag; with the record number it makes values that must be unique, such as emails (`ada.lovelace.k3f912@cycrilabs.com`), unique across runs |
+
+Filters are applied with `|`:
+
+| Filter | Result |
+|---|---|
+| `path('$.content[*].id')` | Selects from JSON with JSONPath: `.name`, `['name']`, `[0]`, `[-1]`, `[*]`, `.*` and filters like `[?(@.type == 'X')]` or `!=`. A wildcard or filter gives an array. |
+| `pick`, `pick(0)`, `pick(-1)` | A random element of an array, or the one at the index |
+| `json` | The value as JSON: strings quoted, `null` for nothing, objects as they are |
+| `slug`, `upper`, `lower`, `trim`, `urlencode` | Text conversions; `slug` keeps ASCII letters and digits |
+| `letters(3, 'PRJ')` | Up to three leading letters, uppercase, or the fallback |
+| `round(2)` | A number with two decimals |
+| `plusDays(n)`, `minusDays(n)` | Date arithmetic |
+| `default('x')` | The value, or `x` if it is empty |
+
+Typos in variable, function and filter names are reported with their line when a scenario is
+loaded. IntelliJ's JavaScript response handlers (`> {% … %}`) are not supported; use `@setup` and
+`path` instead.
 
 ## Configuration
 
@@ -83,6 +172,9 @@ feed.environments.staging.password=${FEED_STAGING_PASSWORD}
 ```
 
 Select an environment with `-e staging` on the command line, or in the GUI.
+
+The scenario files are read from `~/.feed-and-load/scenarios`; `feed.scenarios-dir` (or
+`FEED_SCENARIOS_DIR`) points elsewhere, e.g. to a directory in a Git repository.
 
 ## Reports
 

@@ -3,7 +3,9 @@ package com.cycrilabs.vuestra.feed.core.run;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -15,11 +17,18 @@ import org.junit.jupiter.api.Test;
 import com.cycrilabs.vuestra.feed.core.FakeVuestra;
 import com.cycrilabs.vuestra.feed.core.FakeVuestra.Reply;
 import com.cycrilabs.vuestra.feed.core.auth.AuthenticationException;
+import com.cycrilabs.vuestra.feed.core.http.Json;
 import com.cycrilabs.vuestra.feed.core.report.RunReport;
-import com.cycrilabs.vuestra.feed.core.scenario.persons.PersonsScenario;
-import com.cycrilabs.vuestra.feed.core.scenario.transactions.TransactionsScenario;
+import com.cycrilabs.vuestra.feed.core.scenario.Catalog;
+import com.cycrilabs.vuestra.feed.core.scenario.Scenario;
+import com.cycrilabs.vuestra.feed.core.scenario.ScenarioRepository;
+import com.fasterxml.jackson.databind.JsonNode;
 
 class FeedRunnerTest {
+    private static final Catalog BUNDLED =
+            new ScenarioRepository(Path.of("target/no-scenarios")).load();
+    private static final String ACCOUNT_ID = "dc8214da-60ec-4278-a8b2-07b6355662a6";
+
     private final FeedRunner runner = new FeedRunner();
     private FakeVuestra vuestra;
 
@@ -57,6 +66,7 @@ class FeedRunnerTest {
         assertThat(report.cancelled()).isFalse();
         assertThat(notified).hasValue(20);
         assertThat(vuestra.requests()).allSatisfy(received -> {
+            assertThat(received.method()).isEqualTo("POST");
             assertThat(received.path()).isEqualTo("/business/command/persons");
             assertThat(received.authorization()).isEqualTo("Bearer token-1");
         });
@@ -118,7 +128,7 @@ class FeedRunnerTest {
     @Test
     void urlEncodesCredentials() throws Exception {
         final RunRequest request = new RunRequest(vuestra.environment("p&ss=w+rd"),
-                new PersonsScenario(), 1, 1, 0, Map.of());
+                BUNDLED.get("persons"), 1, 1, 0, Map.of());
 
         runner.start(request, RunListener.NONE).await();
 
@@ -144,10 +154,10 @@ class FeedRunnerTest {
 
     @Test
     void rejectsInvalidParametersBeforeStarting() {
-        final RunRequest unknown = new RunRequest(vuestra.environment(), new PersonsScenario(), 1,
+        final RunRequest unknown = new RunRequest(vuestra.environment(), BUNDLED.get("persons"), 1,
                 1, 0, Map.of("colour", "blue"));
         final RunRequest missing = new RunRequest(vuestra.environment(),
-                new TransactionsScenario(), 1, 1, 0, Map.of());
+                BUNDLED.get("transactions"), 1, 1, 0, Map.of());
 
         assertThatThrownBy(() -> runner.start(unknown, RunListener.NONE))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -157,8 +167,105 @@ class FeedRunnerTest {
                 .hasMessageContaining("requires the parameter 'account-id'");
     }
 
+    @Test
+    void picksFromTheResponsesOfSetupRequests() throws Exception {
+        final Scenario scenario = Scenario.parse("contracts", "test", """
+                # @param account-id required uuid The account
+                ### Persons to pick from, requested once
+                # @setup persons
+                GET /business/query/persons?size={{$random.integer(10, 11)}}
+
+                ### Contracts
+                # @let holder = {{persons | path('$.content[?(@.type == "NATURAL")]') | pick}}
+                PUT /business/command/accounts/{{account-id}}/contracts
+                X-Request-Id: {{$unique}}
+
+                {"holderId": "{{holder | path('$.id')}}", "first": "{{persons | path('$.content[0].id')}}"}
+                """);
+        vuestra.api(request -> request.method().equals("GET")
+                ? new Reply(200, """
+                        {"content": [{"id": "p1", "type": "LEGAL"}, {"id": "p2", "type": "NATURAL"},
+                                     {"id": "p3", "type": "NATURAL"}]}""")
+                : new Reply(201, "{}"));
+
+        final RunReport report = runner.start(new RunRequest(vuestra.environment(), scenario, 20,
+                4, 0, Map.of("account-id", ACCOUNT_ID)), RunListener.NONE).await();
+
+        assertThat(report.summary().succeeded()).isEqualTo(20);
+        assertThat(vuestra.requests().getFirst().method()).isEqualTo("GET");
+        assertThat(vuestra.requests()).filteredOn(received -> received.method().equals("GET"))
+                .hasSize(1);
+        final List<JsonNode> bodies = vuestra.requests().stream()
+                .filter(received -> received.method().equals("PUT"))
+                .peek(received -> assertThat(received.path())
+                        .isEqualTo("/business/command/accounts/" + ACCOUNT_ID + "/contracts"))
+                .map(received -> read(received.body()))
+                .toList();
+        assertThat(bodies).hasSize(20)
+                .allSatisfy(body -> assertThat(body.get("first").asText()).isEqualTo("p1"))
+                .extracting(body -> body.get("holderId").asText())
+                .containsOnly("p2", "p3");
+    }
+
+    @Test
+    void failsBeforeTheFirstRequestWhenASetupRequestFails() {
+        final Scenario scenario = Scenario.parse("contracts", "test", """
+                # @setup persons
+                GET /business/query/persons
+
+                ###
+                POST /business/command/contracts
+
+                {"holderId": "{{persons | path('$.content[*].id') | pick}}"}
+                """);
+        vuestra.api(request -> new Reply(503, "down"));
+
+        final RunHandle handle = runner.start(new RunRequest(vuestra.environment(), scenario, 5,
+                1, 0, Map.of()), RunListener.NONE);
+
+        assertThatThrownBy(handle::await)
+                .isInstanceOf(ExecutionException.class)
+                .cause()
+                .hasMessageContaining("Setup request 'persons' (GET /business/query/persons) "
+                        + "failed with HTTP 503: down");
+        assertThat(vuestra.requests()).hasSize(1);
+    }
+
+    @Test
+    void failsBeforeTheFirstRequestWhenThereIsNothingToPick() {
+        final Scenario scenario = Scenario.parse("contracts", "test", """
+                # @setup persons
+                GET /business/query/persons
+
+                ###
+                POST /business/command/contracts
+
+                {"holderId": "{{persons | path('$.content[*].id') | pick}}"}
+                """);
+        vuestra.api(request -> new Reply(200, "{\"content\": []}"));
+
+        final RunHandle handle = runner.start(new RunRequest(vuestra.environment(), scenario, 5,
+                1, 0, Map.of()), RunListener.NONE);
+
+        assertThatThrownBy(handle::await)
+                .isInstanceOf(ExecutionException.class)
+                .cause()
+                .hasMessageContaining("Scenario 'contracts' cannot create its requests")
+                .hasMessageContaining("Nothing to pick from, the array is empty");
+        assertThat(vuestra.requests()).extracting(FakeVuestra.Received::method)
+                .containsExactly("GET");
+    }
+
+    private static JsonNode read(final String json) {
+        try {
+            return Json.MAPPER.readTree(json);
+        } catch (final Exception e) {
+            throw new AssertionError(json, e);
+        }
+    }
+
     private RunRequest request(final int count, final int concurrency, final double rate) {
-        return new RunRequest(vuestra.environment(), new PersonsScenario(), count, concurrency,
+        return new RunRequest(vuestra.environment(), BUNDLED.get("persons"), count, concurrency,
                 rate, Map.of());
     }
 
