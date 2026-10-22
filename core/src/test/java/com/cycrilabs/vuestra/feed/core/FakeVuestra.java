@@ -26,7 +26,7 @@ import com.sun.net.httpserver.HttpServer;
 public final class FakeVuestra implements AutoCloseable {
     public static final String TOKEN_PATH = "/realms/eam/protocol/openid-connect/token";
 
-    public record Received(String path, String authorization, String body) {
+    public record Received(String method, String path, String authorization, String body) {
     }
 
     public record Reply(int status, String body) {
@@ -45,7 +45,7 @@ public final class FakeVuestra implements AutoCloseable {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.setExecutor(executor);
         server.createContext(TOKEN_PATH, this::token);
-        server.createContext("/business", this::api);
+        server.createContext("/", this::api);
         server.start();
     }
 
@@ -92,7 +92,8 @@ public final class FakeVuestra implements AutoCloseable {
     }
 
     private void api(final HttpExchange exchange) throws IOException {
-        final Received received = new Received(exchange.getRequestURI().getPath(),
+        final Received received = new Received(exchange.getRequestMethod(),
+                exchange.getRequestURI().getPath(),
                 exchange.getRequestHeaders().getFirst("Authorization"), read(exchange));
         requests.add(received);
         final Reply reply = api.apply(received);

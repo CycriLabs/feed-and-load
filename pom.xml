@@ -29,10 +29,6 @@
         <quarkus-desktop.version>0.2.1</quarkus-desktop.version>
         <!-- /Quarkus -->
 
-        <!-- Vuestra -->
-        <vuestra.platform.version>999-SNAPSHOT</vuestra.platform.version>
-        <!-- /Vuestra -->
-
         <!-- Dependency versions -->
         <datafaker.version>2.7.0</datafaker.version>
         <assertj-core.version>3.27.7</assertj-core.version>
@@ -47,18 +43,10 @@
 
     <dependencyManagement>
         <dependencies>
-            <!-- Quarkus must come first so it wins over the Quarkus version the Vuestra parent imports -->
             <dependency>
                 <groupId>${quarkus.platform.group-id}</groupId>
                 <artifactId>${quarkus.platform.artifact-id}</artifactId>
                 <version>${quarkus.platform.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-            <dependency>
-                <groupId>com.cycrilabs.vuestra</groupId>
-                <artifactId>platform-parent</artifactId>
-                <version>${vuestra.platform.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>

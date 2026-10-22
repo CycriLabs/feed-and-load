@@ -23,7 +23,6 @@ import com.cycrilabs.vuestra.feed.core.run.RunHandle;
 import com.cycrilabs.vuestra.feed.core.run.RunListener;
 import com.cycrilabs.vuestra.feed.core.run.RunRequest;
 import com.cycrilabs.vuestra.feed.core.scenario.Scenario;
-import com.cycrilabs.vuestra.feed.core.scenario.Scenarios;
 
 import picocli.CommandLine.Command;
 import picocli.CommandLine.ExitCode;
@@ -36,7 +35,8 @@ import picocli.CommandLine.Spec;
         description = "Creates generated records of a scenario in an environment.",
         footer = { "", "Examples:",
                 "  feed-and-load run persons -n 200",
-                "  feed-and-load run transactions -n 50 -P account-id=<uuid> --report report.json" })
+                "  feed-and-load run transactions -n 50 -P account-id=<uuid> --report report.json",
+                "  feed-and-load run ./contracts.http -n 10" })
 public class RunCommand implements Callable<Integer> {
     /**
      * Exit code when the run completed but some requests failed.
@@ -50,8 +50,8 @@ public class RunCommand implements Callable<Integer> {
     @Inject
     FeedConfig config;
 
-    @Parameters(index = "0", paramLabel = "SCENARIO", completionCandidates = ScenarioIds.class,
-            description = "Scenario to run: ${COMPLETION-CANDIDATES}.")
+    @Parameters(index = "0", paramLabel = "SCENARIO",
+            description = "Scenario to run, see the list command, or a .http file.")
     String scenarioId;
 
     @Option(names = { "-e", "--env" }, paramLabel = "NAME",
@@ -89,7 +89,7 @@ public class RunCommand implements Callable<Integer> {
         final ProgressPrinter progressPrinter = new ProgressPrinter(err);
         final RunHandle handle;
         try {
-            final Scenario scenario = Scenarios.get(scenarioId);
+            final Scenario scenario = config.scenarioRepository().resolve(scenarioId);
             final Environment environment = config.environment(
                     environmentName == null ? config.defaultEnvironment() : environmentName);
             final RunRequest request = new RunRequest(environment, scenario, count, concurrency,
@@ -100,6 +100,10 @@ public class RunCommand implements Callable<Integer> {
             err.println(e.getMessage());
             err.flush();
             return ExitCode.USAGE;
+        } catch (final IOException e) {
+            err.println("Could not read the scenario: " + e.getMessage());
+            err.flush();
+            return ExitCode.SOFTWARE;
         }
 
         // Ctrl+C: stop starting requests, let those in flight finish and still print the report

@@ -1,8 +1,11 @@
 package com.cycrilabs.vuestra.feed.core.config;
 
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+
+import com.cycrilabs.vuestra.feed.core.scenario.ScenarioRepository;
 
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithDefault;
@@ -18,6 +21,11 @@ public interface FeedConfig {
     String defaultEnvironment();
 
     Map<String, EnvironmentConfig> environments();
+
+    /**
+     * @return the directory of the {@code .http} scenario files, see {@link ScenarioRepository}
+     */
+    String scenariosDir();
 
     interface EnvironmentConfig {
         URI apiUrl();
@@ -35,6 +43,10 @@ public interface FeedConfig {
 
     default List<String> environmentNames() {
         return environments().keySet().stream().sorted().toList();
+    }
+
+    default ScenarioRepository scenarioRepository() {
+        return new ScenarioRepository(Path.of(scenariosDir()));
     }
 
     default Environment environment(final String name) {

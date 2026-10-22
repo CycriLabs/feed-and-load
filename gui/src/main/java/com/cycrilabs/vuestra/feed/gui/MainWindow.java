@@ -14,6 +14,10 @@ import java.io.File;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -30,6 +34,7 @@ import javax.swing.JPanel;
 import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
+import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.Timer;
@@ -50,8 +55,9 @@ import com.cycrilabs.vuestra.feed.core.run.RequestResult;
 import com.cycrilabs.vuestra.feed.core.run.RunHandle;
 import com.cycrilabs.vuestra.feed.core.run.RunListener;
 import com.cycrilabs.vuestra.feed.core.run.RunRequest;
+import com.cycrilabs.vuestra.feed.core.scenario.Catalog;
 import com.cycrilabs.vuestra.feed.core.scenario.Scenario;
-import com.cycrilabs.vuestra.feed.core.scenario.Scenarios;
+import com.cycrilabs.vuestra.feed.core.scenario.ScenarioRepository;
 
 import io.quarkiverse.desktop.awt.DesktopStartupEvent;
 import io.quarkiverse.desktop.awt.EdtExecutor;
@@ -78,7 +84,9 @@ public class MainWindow extends JFrame {
     private final JSpinner count = new JSpinner(new SpinnerNumberModel(100, 1, 1_000_000, 10));
     private final JSpinner concurrency = new JSpinner(new SpinnerNumberModel(10, 1, 500, 1));
     private final JSpinner rate = new JSpinner(new SpinnerNumberModel(0.0, 0.0, 10_000.0, 1.0));
-    private final ParametersPanel parameters = new ParametersPanel();
+    // Shared with the scenario editor, which previews with the same values
+    private final Map<String, String> parameterValues = new HashMap<>();
+    private final ParametersPanel parameters = new ParametersPanel(parameterValues);
     private final JButton start = new JButton("Start");
     private final JButton cancel = new JButton("Cancel");
     private final JButton saveReport = new JButton("Save report…");
@@ -87,8 +95,11 @@ public class MainWindow extends JFrame {
     private final Timer progressTimer = new Timer(PROGRESS_REFRESH_MILLIS, event -> showProgress());
 
     private final AtomicReference<Progress> latestProgress = new AtomicReference<>();
+    private ScenarioRepository repository;
     private RunHandle running;
     private RunReport lastReport;
+    private boolean reloadingScenarios;
+    private final Set<String> reportedProblems = new HashSet<>();
 
     void open(@Observes final DesktopStartupEvent event) {
         setTitle("Feed and Load");
@@ -102,18 +113,32 @@ public class MainWindow extends JFrame {
             }
         });
 
-        final JPanel content = new JPanel(new BorderLayout(0, 8));
-        content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-        content.add(form(), BorderLayout.NORTH);
-        content.add(output(), BorderLayout.CENTER);
-        setContentPane(content);
+        repository = config.scenarioRepository();
+
+        final JPanel run = new JPanel(new BorderLayout(0, 8));
+        run.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        run.add(form(), BorderLayout.NORTH);
+        run.add(output(), BorderLayout.CENTER);
+        final ScenarioEditor editor = new ScenarioEditor(repository, editorHost(),
+                new ParametersPanel(parameterValues), edt);
+        editor.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+
+        final JTabbedPane tabs = new JTabbedPane();
+        tabs.addTab("Run", run);
+        tabs.addTab("Scenarios", editor);
+        // Pick up files changed with another editor, e.g. IntelliJ
+        tabs.addChangeListener(e -> {
+            if (tabs.getSelectedComponent() == run && running == null) {
+                reloadScenarios(null);
+            }
+        });
+        setContentPane(tabs);
 
         config.environmentNames().forEach(environments::addItem);
         environments.setSelectedItem(config.defaultEnvironment());
         environments.addActionListener(e -> showEnvironment());
         showEnvironment();
 
-        Scenarios.all().forEach(scenarios::addItem);
         scenarios.setRenderer(new DefaultListCellRenderer() {
             @Override
             public Component getListCellRendererComponent(final JList<?> list, final Object value,
@@ -123,8 +148,12 @@ public class MainWindow extends JFrame {
                         selected, focused);
             }
         });
-        scenarios.addActionListener(e -> showScenario());
-        showScenario();
+        scenarios.addActionListener(e -> {
+            if (!reloadingScenarios) {
+                showScenario();
+            }
+        });
+        reloadScenarios(null);
 
         rate.setToolTipText("Maximum requests per second, 0 for no limit");
         start.addActionListener(e -> startRun());
@@ -191,21 +220,67 @@ public class MainWindow extends JFrame {
 
     private void showScenario() {
         final Scenario scenario = (Scenario) scenarios.getSelectedItem();
+        if (scenario == null) {
+            return;
+        }
         scenarioDescription.setText(scenario.description());
         parameters.show(scenario);
-        pack();
+        revalidate();
+    }
+
+    /**
+     * Reads the scenario files again and keeps the selection, unless another scenario is given.
+     */
+    private void reloadScenarios(final String selectId) {
+        final Scenario selected = (Scenario) scenarios.getSelectedItem();
+        final String id = selectId != null ? selectId : selected == null ? null : selected.id();
+        final Catalog catalog = repository.load();
+        reloadingScenarios = true;
+        try {
+            scenarios.removeAllItems();
+            catalog.scenarios().forEach(scenarios::addItem);
+            catalog.find(id).ifPresent(scenarios::setSelectedItem);
+        } finally {
+            reloadingScenarios = false;
+        }
+        showScenario();
+        for (final Catalog.Problem problem : catalog.problems()) {
+            if (reportedProblems.add(problem.message())) {
+                append("Invalid scenario file %s: %s".formatted(problem.origin(),
+                        problem.message()));
+            }
+        }
+    }
+
+    private ScenarioEditor.Host editorHost() {
+        return new ScenarioEditor.Host() {
+            @Override
+            public void scenariosChanged(final String id) {
+                if (running == null) {
+                    reloadScenarios(id);
+                }
+            }
+
+            @Override
+            public Environment environment() {
+                return selectedEnvironment();
+            }
+        };
     }
 
     private void startRun() {
-        final Scenario scenario = (Scenario) scenarios.getSelectedItem();
+        final Scenario selected = (Scenario) scenarios.getSelectedItem();
         final RunRequest request;
         final RunHandle handle;
         final AtomicInteger loggedFailures = new AtomicInteger();
+        final Scenario scenario;
         try {
+            // The file may have been changed since it was listed
+            scenario = repository.load().get(selected.id());
             request = new RunRequest(selectedEnvironment(), scenario,
                     ((Number) count.getValue()).intValue(),
                     ((Number) concurrency.getValue()).intValue(),
-                    ((Number) rate.getValue()).doubleValue(), parameters.values());
+                    ((Number) rate.getValue()).doubleValue(), parameters.valuesFor(scenario));
             handle = runner.start(request, listener(loggedFailures));
         } catch (final IllegalArgumentException e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Cannot start",

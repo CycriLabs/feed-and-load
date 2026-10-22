@@ -1,0 +1,33 @@
+# Defaults may refer to the parameters declared before them, so "to" comes first.
+#
+# @description Creates final purchase transactions with one item each in an account
+# @param account-id required uuid ID of the account to book into
+# @param category-id uuid ID of the category of the transactions
+# @param to date default={{$today}} Last issue date, defaults to today
+# @param from date default={{to | minusDays(90)}} First issue date, defaults to 90 days before the last
+
+### Create a transaction
+# @let description = {{$random.commerce.vendor}}
+# @let amount = {{$random.float(30, 130) | round(2)}}
+POST /business/command/accounting/accounts/{{account-id}}/transactions
+Content-Type: application/json
+
+{
+  "data": {
+    "kind": "STANDARD",
+    "status": "FINAL",
+    "categoryId": {{category-id | json}},
+    "description": "{{description}}",
+    "amount": {{amount}},
+    "issueDate": "{{$random.dateTime(from, to)}}",
+    "excluded": false,
+    "items": [
+      {
+        "categoryId": {{category-id | json}},
+        "description": "{{description}}",
+        "amount": {{amount}}
+      }
+    ]
+  },
+  "metadata": {}
+}
