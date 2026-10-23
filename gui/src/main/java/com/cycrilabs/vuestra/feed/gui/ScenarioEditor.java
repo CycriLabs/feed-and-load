@@ -170,7 +170,7 @@ final class ScenarioEditor extends JPanel {
         delete.addActionListener(e -> delete());
         preview.addActionListener(e -> preview());
         preview.setToolTipText("Fills in one request with the parameters below and the "
-                + "environment of the run tab; setup requests are sent");
+                + "environment of the run tab, to look at and send; setup requests are sent");
 
         final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
         List.of(create, importFile, export, save, delete, preview).forEach(buttons::add);
@@ -402,15 +402,16 @@ final class ScenarioEditor extends JPanel {
             return;
         }
         final Environment environment = host.environment();
+        final HttpClient httpClient =
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        // Kept for sending the request, so the login of the setup requests is reused
+        final ApiClient apiClient = new ApiClient(httpClient, environment,
+                new KeycloakTokenProvider(httpClient, environment));
         preview.setEnabled(false);
         showInfo("Filling in a request for %s…".formatted(environment.name()));
         CompletableFuture.supplyAsync(() -> {
-            final HttpClient httpClient =
-                    HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
             try {
-                return ScenarioSession.open(scenario, values, new ApiClient(httpClient,
-                                environment, new KeycloakTokenProvider(httpClient, environment)))
-                        .next(0).format();
+                return ScenarioSession.open(scenario, values, apiClient).next(0);
             } catch (final IOException e) {
                 throw new IllegalStateException(e.getMessage(), e);
             } catch (final InterruptedException e) {
@@ -425,11 +426,9 @@ final class ScenarioEditor extends JPanel {
                 return;
             }
             showInfo("Preview of a request for " + environment.name());
-            final JTextArea text = new JTextArea(request, 24, 80);
-            text.setEditable(false);
-            text.setFont(source.getFont());
-            JOptionPane.showMessageDialog(this, new JScrollPane(text),
-                    "Preview of " + scenario.id(), JOptionPane.PLAIN_MESSAGE);
+            new RequestDialog(this, "Preview of %s on %s".formatted(scenario.id(),
+                    environment.name()), request, apiClient, source.getFont(), edt)
+                    .setVisible(true);
         }, edt);
     }
 

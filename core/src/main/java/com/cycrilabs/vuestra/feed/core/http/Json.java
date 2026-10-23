@@ -1,5 +1,7 @@
 package com.cycrilabs.vuestra.feed.core.http;
 
+import java.io.IOException;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,6 +23,17 @@ public final class Json {
             return MAPPER.writeValueAsString(value);
         } catch (final JsonProcessingException e) {
             throw new IllegalStateException("Could not serialize " + value.getClass().getName(), e);
+        }
+    }
+
+    /**
+     * @return the JSON pretty-printed, or the text itself if it is not JSON
+     */
+    public static String pretty(final String text) {
+        try {
+            return MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(MAPPER.readTree(text));
+        } catch (final IOException e) {
+            return text;
         }
     }
 }

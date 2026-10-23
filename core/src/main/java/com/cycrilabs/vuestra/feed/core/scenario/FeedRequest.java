@@ -1,6 +1,5 @@
 package com.cycrilabs.vuestra.feed.core.scenario;
 
-import java.io.IOException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -41,17 +40,8 @@ public record FeedRequest(String method, String url, Map<String, String> headers
         text.append(method).append(' ').append(url).append('\n');
         headers.forEach((name, value) -> text.append(name).append(": ").append(value).append('\n'));
         if (body != null) {
-            text.append('\n').append(prettyPrinted(body)).append('\n');
+            text.append('\n').append(Json.pretty(body)).append('\n');
         }
         return text.toString();
-    }
-
-    private static String prettyPrinted(final String body) {
-        try {
-            return Json.MAPPER.writerWithDefaultPrettyPrinter()
-                    .writeValueAsString(Json.MAPPER.readTree(body));
-        } catch (final IOException e) {
-            return body;
-        }
     }
 }
