@@ -1,0 +1,38 @@
+name: Backend - Pull Request - Test
+
+on:
+  pull_request:
+
+concurrency:
+  group: build-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: '25'
+  JAVA_DISTRIBUTION: 'temurin'
+
+jobs:
+  test-and-build:
+    name: Test and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout [${{ github.head_ref || github.ref_name }}]
+        uses: actions/checkout@v6
+
+      - name: Setup Java ${{ env.JAVA_DISTRIBUTION }} ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: ${{ env.JAVA_DISTRIBUTION }}
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: 'maven'
+
+      - name: Cache maven build cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/build-cache
+          key: ${{ runner.os }}-maven-build-cache-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-maven-build-cache-
+
+      - name: Test project
+        run: mvn -B -U -e -Dmaven.build.cache.enabled=true verify

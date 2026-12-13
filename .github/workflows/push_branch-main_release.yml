@@ -1,0 +1,94 @@
+name: Backend - Main - Release on push
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  JAVA_VERSION: '25'
+  JAVA_DISTRIBUTION: 'temurin'
+  NODE_JS_VERSION: '24.x'
+  AUTHOR_NAME: 'Marc Scheib'
+  AUTHOR_EMAIL: 'marc.scheib@cycrilabs.com'
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout [${{ github.head_ref || github.ref_name }}]
+        uses: actions/checkout@v6
+
+      - name: Setup Java ${{ env.JAVA_DISTRIBUTION }} ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: ${{ env.JAVA_DISTRIBUTION }}
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: 'maven'
+
+      - name: Cache maven build cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/build-cache
+          key: ${{ runner.os }}-maven-build-cache-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-maven-build-cache-
+
+      - name: Test
+        run: mvn -B -U -e -Dmaven.build.cache.enabled=true verify
+
+  release:
+    name: Release
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout [${{ github.head_ref || github.ref_name }}]
+        uses: actions/checkout@v6
+
+      - name: Setup Java ${{ env.JAVA_DISTRIBUTION }} ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: ${{ env.JAVA_DISTRIBUTION }}
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: 'maven'
+
+      - name: Setup Node.js [${{ env.NODE_JS_VERSION }}]
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_JS_VERSION }}
+
+      - name: Release
+        run: npm exec --package=@semantic-release/changelog --package=@semantic-release/git --package=@semantic-release/exec --yes -- semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_PAT_FOR_ACTIONS_TOKEN }}
+          GIT_AUTHOR_NAME: ${{ env.AUTHOR_NAME }}
+          GIT_AUTHOR_EMAIL: ${{ env.AUTHOR_EMAIL }}
+
+  next-dev-version:
+    name: Set next development version
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout [${{ github.head_ref || github.ref_name }}]
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Setup Java ${{ env.JAVA_DISTRIBUTION }} ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: ${{ env.JAVA_DISTRIBUTION }}
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: 'maven'
+
+      - name: Set next snapshot
+        run: mvn versions:set -DnextSnapshot=true && mvn versions:commit
+
+      - name: Commit changes
+        uses: EndBug/add-and-commit@v9
+        with:
+          author_name: ${{ env.AUTHOR_NAME }}
+          author_email: ${{ env.AUTHOR_EMAIL }}
+          message: 'chore: set next development version [skip ci]'
+          add: '.'
