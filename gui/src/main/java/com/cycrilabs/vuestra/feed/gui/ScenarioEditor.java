@@ -419,24 +419,30 @@ final class ScenarioEditor extends JPanel {
         showInfo("Filling in a request for %s…".formatted(environment.name()));
         CompletableFuture.supplyAsync(() -> {
             try {
-                return ScenarioSession.open(scenario, values, apiClient).next(0);
+                return ScenarioSession.open(scenario, values, apiClient);
             } catch (final IOException e) {
                 throw new IllegalStateException(e.getMessage(), e);
             } catch (final InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("Interrupted", e);
             }
-        }, Thread.ofVirtual()::start).whenCompleteAsync((request, error) -> {
+        }, Thread.ofVirtual()::start).whenCompleteAsync((session, error) -> {
             preview.setEnabled(true);
             if (error != null) {
                 final Throwable cause = error.getCause() == null ? error : error.getCause();
                 showError(cause.getMessage());
                 return;
             }
+            final RequestDialog dialog;
+            try {
+                dialog = new RequestDialog(this, "Preview of %s on %s".formatted(scenario.id(),
+                        environment.name()), session::next, apiClient, source.getFont(), edt);
+            } catch (final RuntimeException e) {
+                showError(e.getMessage());
+                return;
+            }
             showInfo("Preview of a request for " + environment.name());
-            new RequestDialog(this, "Preview of %s on %s".formatted(scenario.id(),
-                    environment.name()), request, apiClient, source.getFont(), edt)
-                    .setVisible(true);
+            dialog.setVisible(true);
         }, edt);
     }
 

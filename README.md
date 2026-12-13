@@ -67,6 +67,8 @@ and the full report can be saved as JSON.
 
 The *Scenarios* tab lists the scenarios and edits their files: new, import, export, save, delete,
 and *Preview*, which fills in one request with the environment and parameters of the *Run* tab.
+*Refresh* in the preview fills in the request of the next record, with new generated values,
+without sending the setup requests again.
 Saving checks the file first; invalid files are listed with their error.
 
 The *Environments* tab lists the environments and edits their files (see
