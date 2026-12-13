@@ -17,6 +17,7 @@ final class ProgressPrinter implements RunListener {
     private final boolean terminal = System.console() != null;
     private long lastPrintNanos;
     private boolean lineOpen;
+    private int lineLength;
     private int lastTenth;
 
     ProgressPrinter(final PrintWriter err) {
@@ -30,7 +31,10 @@ final class ProgressPrinter implements RunListener {
             final long now = System.nanoTime();
             if (last || now - lastPrintNanos >= INTERVAL_NANOS) {
                 lastPrintNanos = now;
-                err.print("\r" + describe(progress));
+                final String line = describe(progress);
+                // Overwrite what is left of a longer line, e.g. when the time left gets shorter
+                err.print("\r" + line + " ".repeat(Math.max(0, lineLength - line.length())));
+                lineLength = line.length();
                 lineOpen = true;
                 err.flush();
             }
@@ -52,12 +56,14 @@ final class ProgressPrinter implements RunListener {
             err.println();
             err.flush();
             lineOpen = false;
+            lineLength = 0;
         }
     }
 
     private static String describe(final Progress progress) {
-        return "%d/%d (%3.0f%%)  ok %d  failed %d".formatted(progress.completed(),
+        return "%d/%d (%3.0f%%)  ok %d  failed %d%s".formatted(progress.completed(),
                 progress.total(), progress.fraction() * 100, progress.succeeded(),
-                progress.failed());
+                progress.failed(),
+                progress.estimate().map(estimate -> "  " + estimate.describe()).orElse(""));
     }
 }

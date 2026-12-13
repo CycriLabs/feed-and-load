@@ -410,8 +410,9 @@ public class MainWindow extends JFrame {
             return;
         }
         progressBar.setValue((int) (progress.fraction() * progressBar.getMaximum()));
-        progressBar.setString("%d / %d   ok %d   failed %d".formatted(progress.completed(),
-                progress.total(), progress.succeeded(), progress.failed()));
+        progressBar.setString("%d / %d   ok %d   failed %d%s".formatted(progress.completed(),
+                progress.total(), progress.succeeded(), progress.failed(),
+                progress.estimate().map(estimate -> "   " + estimate.describe()).orElse("")));
     }
 
     private void setRunning(final boolean isRunning) {

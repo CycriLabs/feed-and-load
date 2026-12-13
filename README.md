@@ -42,6 +42,11 @@ feed-and-load scenario delete contracts
 `render` sends only the setup requests of a scenario (see below), so it needs no login for a
 scenario without them.
 
+While a run goes on, the progress shows the throughput of the last 20 seconds and the time left
+at that throughput, e.g. `4200/10000 (42%)  ok 4198  failed 2  85/s, about 1m08s left`. The GUI
+shows the same in its progress bar. The estimate appears after a few seconds, once the run has
+warmed up.
+
 The exit code is `0` when all requests succeeded, `3` when some failed, `2` for invalid arguments
 and `1` when the run could not start (e.g. the login failed). Ctrl+C stops starting new requests,
 waits for those in flight and still prints the summary.

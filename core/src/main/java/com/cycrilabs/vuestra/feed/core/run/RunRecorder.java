@@ -5,12 +5,14 @@ import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
- * Collects the results of a run and keeps the listener informed.
+ * Collects the results of a run and keeps the listener informed. The run is timed from its
+ * creation, so create it right before the first request.
  */
 final class RunRecorder {
     private final int total;
     private final RunListener listener;
     private final ConcurrentLinkedQueue<RequestResult> results = new ConcurrentLinkedQueue<>();
+    private final ThroughputEstimator estimator = new ThroughputEstimator(System::nanoTime);
 
     private int completed;
     private int succeeded;
@@ -31,7 +33,8 @@ final class RunRecorder {
             } else {
                 failed++;
             }
-            progress = new Progress(total, completed, succeeded, failed);
+            progress = new Progress(total, completed, succeeded, failed,
+                    estimator.estimate(completed, total));
         }
         listener.onResult(result, progress);
     }
