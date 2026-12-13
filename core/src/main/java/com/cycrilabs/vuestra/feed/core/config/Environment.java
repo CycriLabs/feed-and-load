@@ -4,7 +4,7 @@ import java.net.URI;
 import java.util.Objects;
 
 /**
- * A Vuestra installation to feed data into, together with how to log in to its Keycloak.
+ * An installation to feed data into, together with how to log in to its Keycloak.
  *
  * @param authMethod
  *         how the access token is obtained

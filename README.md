@@ -1,7 +1,6 @@
 # feed-and-load
 
-Feeds generated data into the Vuestra platform, e.g. to fill a local installation with persons,
-projects and transactions.
+Feeds generated data via a REST API, e.g. to fill a local installation with persons, projects and transactions.
 
 ## Modules
 

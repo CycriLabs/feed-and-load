@@ -7,7 +7,7 @@ import picocli.CommandLine.Command;
 @Command(
         name = "feed-and-load",
         mixinStandardHelpOptions = true,
-        description = "Feeds generated data into the Vuestra platform.",
+        description = "Feeds generated data via a REST API.",
         subcommands = { RunCommand.class, RenderCommand.class, ListCommand.class,
                 ScenarioCommand.class }
 )

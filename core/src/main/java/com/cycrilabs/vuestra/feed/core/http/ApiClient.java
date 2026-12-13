@@ -13,7 +13,7 @@ import com.cycrilabs.vuestra.feed.core.config.Environment;
 import com.cycrilabs.vuestra.feed.core.scenario.FeedRequest;
 
 /**
- * Sends authenticated requests to the Vuestra API. The login happens with the first request.
+ * Sends authenticated requests to the API. The login happens with the first request.
  */
 public final class ApiClient {
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(60);
