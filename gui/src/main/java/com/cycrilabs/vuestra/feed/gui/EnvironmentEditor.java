@@ -6,9 +6,6 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -96,14 +93,14 @@ final class EnvironmentEditor extends JPanel {
     private final JTextField realm = new JTextField(16);
     private final JTextField clientId = new JTextField(16);
     private final JComboBox<AuthMethod> authMethod = new JComboBox<>(AuthMethod.values());
-    private final JLabel authMethodHint = hint();
+    private final JLabel authMethodHint = Form.hint();
     private final JTextField username = new JTextField(24);
-    private final JLabel usernameHint = hint();
+    private final JLabel usernameHint = Form.hint();
     private final JPasswordField password = new JPasswordField(24);
     private final JCheckBox remember = new JCheckBox("Remember");
-    private final JLabel passwordHint = hint();
+    private final JLabel passwordHint = Form.hint();
     private final JSpinner redirectPort = new JSpinner(new SpinnerNumberModel(0, 0, 65535, 1));
-    private final JLabel redirectPortHint = hint();
+    private final JLabel redirectPortHint = Form.hint();
     private final JTextArea status = new JTextArea(3, 60);
     private final JButton save = new JButton("Save");
     private final JButton duplicate = new JButton("Duplicate…");
@@ -243,20 +240,20 @@ final class EnvironmentEditor extends JPanel {
     }
 
     private JPanel form() {
-        final JPanel form = new JPanel(new GridBagLayout());
+        final JPanel panel = new JPanel();
+        final Form form = Form.on(panel);
         final JPanel passwordRow = new JPanel(new BorderLayout(6, 0));
         passwordRow.add(password, BorderLayout.CENTER);
         passwordRow.add(remember, BorderLayout.EAST);
-        int row = 0;
-        row(form, row++, "API URL", apiUrl, hint("e.g. https://api.example.com"));
-        row(form, row++, "Keycloak URL", authUrl, hint("without /realms/…"));
-        row(form, row++, "Realm", realm, hint());
-        row(form, row++, "Client ID", clientId, hint("a public client, e.g. eam-js"));
-        row(form, row++, "Login", authMethod, authMethodHint);
-        row(form, row++, "Username", username, usernameHint);
-        row(form, row++, "Password", passwordRow, passwordHint);
-        row(form, row, "Redirect port", redirectPort, redirectPortHint);
-        return form;
+        form.row("API URL", apiUrl, Form.hint("e.g. https://api.example.com"));
+        form.row("Keycloak URL", authUrl, Form.hint("without /realms/…"));
+        form.row("Realm", realm, Form.hint());
+        form.row("Client ID", clientId, Form.hint("a public client, e.g. eam-js"));
+        form.row("Login", authMethod, authMethodHint);
+        form.row("Username", username, usernameHint);
+        form.row("Password", passwordRow, passwordHint);
+        form.row("Redirect port", redirectPort, redirectPortHint);
+        return panel;
     }
 
     private void open(final Entry entry) {
@@ -623,36 +620,5 @@ final class EnvironmentEditor extends JPanel {
                 action.run();
             }
         });
-    }
-
-    private static void row(final JPanel form, final int y, final String label,
-            final Component field, final Component hint) {
-        final GridBagConstraints constraints = new GridBagConstraints();
-        constraints.insets = new Insets(3, 0, 3, 8);
-        constraints.anchor = GridBagConstraints.LINE_START;
-        constraints.gridy = y;
-        constraints.gridx = 0;
-        final JLabel name = new JLabel(label);
-        name.setLabelFor(field);
-        form.add(name, constraints);
-
-        constraints.gridx = 1;
-        constraints.fill = GridBagConstraints.HORIZONTAL;
-        form.add(field, constraints);
-
-        constraints.gridx = 2;
-        constraints.weightx = 1;
-        constraints.fill = GridBagConstraints.NONE;
-        form.add(hint, constraints);
-    }
-
-    private static JLabel hint() {
-        return hint("");
-    }
-
-    private static JLabel hint(final String text) {
-        final JLabel hint = new JLabel(text);
-        hint.setEnabled(false);
-        return hint;
     }
 }

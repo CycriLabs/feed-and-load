@@ -5,9 +5,6 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.File;
@@ -80,9 +77,9 @@ public class MainWindow extends JFrame {
     private final FeedRunner runner = new FeedRunner();
 
     private final JComboBox<String> environments = new JComboBox<>();
-    private final JLabel environmentDetails = hint();
+    private final JLabel environmentDetails = Form.hint();
     private final JComboBox<Scenario> scenarios = new JComboBox<>();
-    private final JLabel scenarioDescription = hint();
+    private final JLabel scenarioDescription = Form.hint();
     private final JSpinner count = new JSpinner(new SpinnerNumberModel(100, 1, 1_000_000, 10));
     private final JSpinner concurrency = new JSpinner(new SpinnerNumberModel(10, 1, 500, 1));
     private final JSpinner rate = new JSpinner(new SpinnerNumberModel(0.0, 0.0, 10_000.0, 1.0));
@@ -188,27 +185,15 @@ public class MainWindow extends JFrame {
     }
 
     private JPanel form() {
-        final JPanel form = new JPanel(new GridBagLayout());
-        final GridBagConstraints constraints = new GridBagConstraints();
-        constraints.insets = new Insets(3, 0, 3, 8);
-        constraints.anchor = GridBagConstraints.LINE_START;
-
-        row(form, constraints, 0, "Environment", environments, environmentDetails);
-        row(form, constraints, 1, "Scenario", scenarios, scenarioDescription);
-        row(form, constraints, 2, "Records", count, hint("number of records to create"));
-        row(form, constraints, 3, "Concurrency", concurrency, hint("requests in flight at most"));
-        row(form, constraints, 4, "Rate / s", rate, hint("requests started per second, 0 = no limit"));
-
-        constraints.gridx = 0;
-        constraints.gridy = 5;
-        constraints.anchor = GridBagConstraints.FIRST_LINE_START;
-        form.add(new JLabel("Parameters"), constraints);
-        constraints.gridx = 1;
-        constraints.gridwidth = 2;
-        constraints.weightx = 1;
-        constraints.fill = GridBagConstraints.HORIZONTAL;
-        form.add(parameters, constraints);
-        return form;
+        final JPanel panel = new JPanel();
+        final Form form = Form.on(panel);
+        form.row("Environment", environments, environmentDetails);
+        form.row("Scenario", scenarios, scenarioDescription);
+        form.row("Records", count, Form.hint("number of records to create"));
+        form.row("Concurrency", concurrency, Form.hint("requests in flight at most"));
+        form.row("Rate / s", rate, Form.hint("requests started per second, 0 = no limit"));
+        form.wideRow("Parameters", parameters);
+        return panel;
     }
 
     private JPanel output() {
@@ -461,35 +446,5 @@ public class MainWindow extends JFrame {
         return "#%d %s: %s".formatted(result.sequence(),
                 result.responded() ? "HTTP " + result.status() : "no response",
                 result.error().replace('\n', ' '));
-    }
-
-    private static void row(final JPanel form, final GridBagConstraints constraints,
-            final int y, final String label, final Component field, final Component hint) {
-        constraints.gridy = y;
-        constraints.gridx = 0;
-        constraints.weightx = 0;
-        constraints.fill = GridBagConstraints.NONE;
-        final JLabel name = new JLabel(label);
-        name.setLabelFor(field);
-        form.add(name, constraints);
-
-        constraints.gridx = 1;
-        constraints.fill = GridBagConstraints.HORIZONTAL;
-        form.add(field, constraints);
-
-        constraints.gridx = 2;
-        constraints.weightx = 1;
-        constraints.fill = GridBagConstraints.NONE;
-        form.add(hint, constraints);
-    }
-
-    private static JLabel hint() {
-        return hint("");
-    }
-
-    private static JLabel hint(final String text) {
-        final JLabel hint = new JLabel(text);
-        hint.setEnabled(false);
-        return hint;
     }
 }

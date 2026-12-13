@@ -1,8 +1,6 @@
 package com.cycrilabs.vuestra.feed.gui;
 
-import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
-import java.awt.Insets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,12 +54,9 @@ final class ParametersPanel extends JPanel {
         removeAll();
         fields.clear();
 
-        final GridBagConstraints constraints = new GridBagConstraints();
-        constraints.insets = new Insets(2, 0, 2, 8);
-        constraints.anchor = GridBagConstraints.LINE_START;
-        constraints.gridy = 0;
+        final Form form = Form.withGrowingFields(this);
         if (scenario.parameters().isEmpty()) {
-            add(new JLabel("This scenario has no parameters."), constraints);
+            form.line(new JLabel("This scenario has no parameters."));
         }
         for (final ScenarioParameter parameter : scenario.parameters()) {
             final JTextField field = new JTextField(value(scenario.id(), parameter), 28);
@@ -85,24 +80,9 @@ final class ParametersPanel extends JPanel {
             });
             fields.put(parameter.name(), field);
 
-            constraints.gridx = 0;
-            constraints.weightx = 0;
-            constraints.fill = GridBagConstraints.NONE;
-            final JLabel label = new JLabel(parameter.name() + (parameter.required() ? " *" : ""));
-            label.setLabelFor(field);
-            label.setToolTipText(parameter.description());
-            add(label, constraints);
-
-            constraints.gridx = 1;
-            constraints.weightx = 1;
-            constraints.fill = GridBagConstraints.HORIZONTAL;
-            add(field, constraints);
-
-            constraints.gridx = 2;
-            constraints.weightx = 0;
-            constraints.fill = GridBagConstraints.NONE;
-            add(hint(parameter.description()), constraints);
-            constraints.gridy++;
+            form.row(parameter.name() + (parameter.required() ? " *" : ""), field,
+                    Form.hint(parameter.description()))
+                    .setToolTipText(parameter.description());
         }
         revalidate();
         repaint();
@@ -165,11 +145,5 @@ final class ParametersPanel extends JPanel {
 
     private static String key(final String scenarioId, final String parameterName) {
         return scenarioId + "." + parameterName;
-    }
-
-    private static JLabel hint(final String text) {
-        final JLabel hint = new JLabel(text);
-        hint.setEnabled(false);
-        return hint;
     }
 }

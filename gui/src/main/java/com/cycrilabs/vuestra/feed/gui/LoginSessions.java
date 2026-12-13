@@ -196,10 +196,8 @@ final class LoginSessions {
         panel.add(new JLabel("Password of %s for %s:".formatted(environment.username(),
                 environment.name())), constraints);
         panel.add(password, constraints);
-        final JLabel hint = new JLabel("Kept until the window closes. To store it, check "
-                + "\"Remember\" in the Environments tab.");
-        hint.setEnabled(false);
-        panel.add(hint, constraints);
+        panel.add(Form.hint("Kept until the window closes. To store it, check "
+                + "\"Remember\" in the Environments tab."), constraints);
 
         final int option = JOptionPane.showConfirmDialog(parent, panel,
                 "Log in to " + environment.name(), JOptionPane.OK_CANCEL_OPTION,
