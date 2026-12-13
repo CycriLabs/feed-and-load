@@ -2,7 +2,6 @@ package com.cycrilabs.vuestra.feed.gui;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
-import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -13,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,9 +20,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 import javax.swing.BorderFactory;
-import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -31,7 +31,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
-import javax.swing.ListSelectionModel;
+import javax.swing.JTextField;
 import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -66,9 +66,10 @@ final class ScenarioEditor extends JPanel {
     }
 
     /**
-     * A row of the list: a valid scenario, or a file that could not be read.
+     * A row of the list below the heading of its group: a valid scenario, or a file that could
+     * not be read.
      */
-    private record Entry(String id, Scenario scenario, Catalog.Problem problem) {
+    private record Entry(String id, String group, Scenario scenario, Catalog.Problem problem) {
         String label() {
             return problem != null ? id + "  ⚠ invalid" : id;
         }
@@ -96,13 +97,15 @@ final class ScenarioEditor extends JPanel {
     private final Host host;
     private final Executor edt;
 
-    private final DefaultListModel<Entry> entries = new DefaultListModel<>();
-    private final JList<Entry> list = new JList<>(entries);
+    // Entries under group headings, see GroupHeadings
+    private final DefaultListModel<Object> entries = new DefaultListModel<>();
+    private final JList<Object> list = new JList<>(entries);
     private final JTextArea source = new JTextArea(24, 80);
     private final JTextArea status = new JTextArea(3, 80);
     private final JLabel title = new JLabel(" ");
     private final JButton save = new JButton("Save");
     private final JButton delete = new JButton("Delete");
+    private final JButton move = new JButton("Move…");
     private final JButton export = new JButton("Export…");
     private final JButton preview = new JButton("Preview");
     private final ParametersPanel parameters;
@@ -110,6 +113,7 @@ final class ScenarioEditor extends JPanel {
     private final Timer parseTimer = new Timer(PARSE_DELAY_MILLIS, event -> showParameters());
 
     private String editingId;
+    private String editingGroup;
     private boolean dirty;
     private boolean loading;
 
@@ -122,16 +126,8 @@ final class ScenarioEditor extends JPanel {
         this.edt = edt;
         parseTimer.setRepeats(false);
 
-        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        list.setCellRenderer(new DefaultListCellRenderer() {
-            @Override
-            public Component getListCellRendererComponent(final JList<?> list, final Object value,
-                    final int index, final boolean selected, final boolean focused) {
-                return super.getListCellRendererComponent(list,
-                        value instanceof final Entry entry ? entry.label() : value, index,
-                        selected, focused);
-            }
-        });
+        list.setSelectionModel(GroupHeadings.selectionModel(entries));
+        list.setCellRenderer(GroupHeadings.renderer(value -> ((Entry) value).label()));
         list.addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting() && !loading) {
                 open(list.getSelectedValue());
@@ -169,12 +165,14 @@ final class ScenarioEditor extends JPanel {
         export.addActionListener(e -> export());
         save.addActionListener(e -> save());
         delete.addActionListener(e -> delete());
+        move.addActionListener(e -> move());
+        move.setToolTipText("Moves the scenario file to another group, i.e. folder");
         preview.addActionListener(e -> preview());
         preview.setToolTipText("Fills in one request with the parameters below and the "
                 + "environment of the run tab, to look at and send; setup requests are sent");
 
         final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
-        List.of(create, importFile, export, save, delete, preview).forEach(buttons::add);
+        List.of(create, importFile, export, save, move, delete, preview).forEach(buttons::add);
 
         final JPanel editor = new JPanel(new BorderLayout(0, 6));
         editor.add(title, BorderLayout.NORTH);
@@ -210,31 +208,34 @@ final class ScenarioEditor extends JPanel {
     void reload(final String selectId) {
         final Catalog catalog = repository.load();
         final List<Entry> loaded = new ArrayList<>();
-        catalog.scenarios().forEach(scenario -> loaded.add(new Entry(scenario.id(), scenario, null)));
-        catalog.problems().forEach(problem -> loaded.add(new Entry(problem.id(), null, problem)));
-        loaded.sort((a, b) -> a.id().compareTo(b.id()));
+        catalog.scenarios().forEach(scenario -> loaded.add(
+                new Entry(scenario.id(), catalog.group(scenario), scenario, null)));
+        catalog.problems().forEach(problem -> loaded.add(
+                new Entry(problem.id(), problem.group(), null, problem)));
+        // Like the catalog: by group, the ungrouped last, then by id
+        loaded.sort(Comparator.comparing(
+                        (Entry entry) -> entry.group().equals(ScenarioRepository.UNGROUPED))
+                .thenComparing(Entry::group)
+                .thenComparing(Entry::id));
 
         loading = true;
         try {
             entries.clear();
-            loaded.forEach(entries::addElement);
+            entries.addAll(GroupHeadings.rows(loaded, Entry::group));
         } finally {
             loading = false;
         }
-        final String id = selectId != null ? selectId : editingId;
-        for (int i = 0; i < entries.size(); i++) {
-            if (entries.get(i).id().equals(id)) {
-                list.setSelectedIndex(i);
-                return;
-            }
-        }
-        if (!entries.isEmpty() && editingId == null) {
-            list.setSelectedIndex(0);
+        final int index = entryIndex(selectId != null ? selectId : editingId, editingGroup);
+        if (index >= 0) {
+            list.setSelectedIndex(index);
+        } else if (!loaded.isEmpty() && editingId == null) {
+            list.setSelectedValue(loaded.getFirst(), true);
         }
     }
 
-    private void open(final Entry entry) {
-        if (entry == null || entry.id().equals(editingId)) {
+    private void open(final Object selected) {
+        if (!(selected instanceof final Entry entry)
+                || entry.id().equals(editingId) && entry.group().equals(editingGroup)) {
             return;
         }
         if (!confirmDiscard()) {
@@ -244,12 +245,12 @@ final class ScenarioEditor extends JPanel {
         final String text;
         try {
             text = entry.scenario() != null ? entry.scenario().source()
-                    : Files.readString(repository.file(entry.id()));
+                    : Files.readString(Path.of(entry.problem().origin()));
         } catch (final IOException e) {
-            showError("Cannot read " + repository.file(entry.id()) + ": " + e.getMessage());
+            showError("Cannot read " + entry.problem().origin() + ": " + e.getMessage());
             return;
         }
-        edit(entry.id(), text, false);
+        edit(entry.id(), entry.group(), text, false);
         if (entry.problem() != null) {
             showError(entry.problem().message());
         } else {
@@ -257,8 +258,10 @@ final class ScenarioEditor extends JPanel {
         }
     }
 
-    private void edit(final String id, final String text, final boolean modified) {
+    private void edit(final String id, final String group, final String text,
+            final boolean modified) {
         editingId = id;
+        editingGroup = group;
         loading = true;
         try {
             source.setText(text);
@@ -292,20 +295,35 @@ final class ScenarioEditor extends JPanel {
         if (!confirmDiscard()) {
             return;
         }
-        final String id = JOptionPane.showInputDialog(this,
-                "Id of the new scenario, e.g. contracts:", "New scenario",
-                JOptionPane.QUESTION_MESSAGE);
-        if (id == null || id.isBlank()) {
+        final JTextField idField = new JTextField(24);
+        final JComboBox<String> groupField = groupChooser(currentGroup());
+        final JPanel panel = new JPanel();
+        final Form form = Form.on(panel);
+        form.row("Id", idField, Form.hint("e.g. contracts"));
+        form.row("Group", groupField, Form.hint("empty for none; a new one is created"));
+        if (JOptionPane.showConfirmDialog(this, panel, "New scenario",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION
+                || idField.getText().isBlank()) {
             return;
         }
-        if (entryIndex(id.strip()) >= 0) {
+        final String id = idField.getText().strip();
+        final String group = chosenGroup(groupField);
+        final Path file;
+        try {
+            file = repository.file(id, group);
+        } catch (final IllegalArgumentException e) {
+            JOptionPane.showMessageDialog(this, e.getMessage(), "New scenario",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        if (repository.exists(id)) {
             JOptionPane.showMessageDialog(this, "Scenario '%s' exists already.".formatted(id),
                     "New scenario", JOptionPane.WARNING_MESSAGE);
             return;
         }
         list.clearSelection();
-        edit(id.strip(), NEW_SCENARIO, true);
-        showInfo("New scenario, not saved yet. It will be saved as " + repository.file(id.strip()));
+        edit(id, group, NEW_SCENARIO, true);
+        showInfo("New scenario, not saved yet. It will be saved as " + file);
     }
 
     private void importFile() {
@@ -318,13 +336,29 @@ final class ScenarioEditor extends JPanel {
         }
         final Path file = chooser.getSelectedFile().toPath();
         final String id = Scenario.idOf(file);
-        if (repository.exists(id) && JOptionPane.showConfirmDialog(this,
-                "Replace the scenario file %s?".formatted(repository.file(id)), "Import",
-                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
-            return;
-        }
+        final String group;
         try {
-            repository.importFile(file);
+            if (repository.exists(id)) {
+                // Replaces the file where it is
+                if (JOptionPane.showConfirmDialog(this,
+                        "Replace the scenario file %s?".formatted(repository.file(id)), "Import",
+                        JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+                    return;
+                }
+                group = repository.group(id);
+            } else {
+                final JComboBox<String> groupField = groupChooser(currentGroup());
+                final JPanel panel = new JPanel();
+                Form.on(panel).row("Group", groupField,
+                        Form.hint("empty for none; a new one is created"));
+                if (JOptionPane.showConfirmDialog(this, panel, "Import " + id,
+                        JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
+                        != JOptionPane.OK_OPTION) {
+                    return;
+                }
+                group = chosenGroup(groupField);
+            }
+            repository.importFile(file, group);
         } catch (final IllegalArgumentException | IOException e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Cannot import",
                     JOptionPane.WARNING_MESSAGE);
@@ -332,6 +366,7 @@ final class ScenarioEditor extends JPanel {
         }
         dirty = false;
         editingId = null;
+        editingGroup = group;
         reload(id);
         host.scenariosChanged(id);
     }
@@ -353,29 +388,31 @@ final class ScenarioEditor extends JPanel {
 
     private void save() {
         try {
-            repository.save(editingId, source.getText());
+            repository.save(editingId, editingGroup, source.getText());
         } catch (final IllegalArgumentException e) {
             showError(e.getMessage());
             return;
         } catch (final IOException e) {
-            showError("Cannot save " + repository.file(editingId) + ": " + e.getMessage());
+            showError("Cannot save " + repository.file(editingId, editingGroup) + ": "
+                    + e.getMessage());
             return;
         }
         dirty = false;
         final String id = editingId;
         editingId = null;
         reload(id);
-        showInfo("Saved to " + repository.file(id));
+        showInfo("Saved to " + repository.file(id, editingGroup));
         host.scenariosChanged(id);
     }
 
     private void delete() {
-        if (JOptionPane.showConfirmDialog(this, "Delete %s?".formatted(repository.file(editingId)),
-                "Delete", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+        if (JOptionPane.showConfirmDialog(this,
+                "Delete %s?".formatted(repository.file(editingId, editingGroup)), "Delete",
+                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
             return;
         }
         try {
-            repository.delete(editingId);
+            repository.delete(editingId, editingGroup);
         } catch (final IllegalArgumentException | IOException e) {
             showError(e.getMessage());
             return;
@@ -459,14 +496,18 @@ final class ScenarioEditor extends JPanel {
 
     private void updateState() {
         title.setText(editingId == null ? " "
-                : editingId + ScenarioRepository.EXTENSION + (dirty ? "  (modified)" : ""));
+                : (editingGroup.equals(ScenarioRepository.UNGROUPED) ? "" : editingGroup + " / ")
+                        + editingId + ScenarioRepository.EXTENSION
+                        + (dirty ? "  (modified)" : ""));
         final boolean editing = editingId != null;
         parameters.setVisible(editing);
         source.setEnabled(editing);
         save.setEnabled(editing && dirty);
         export.setEnabled(editing);
         preview.setEnabled(editing);
-        delete.setEnabled(editing && repository.exists(editingId));
+        final boolean saved = editing && Files.exists(repository.file(editingId, editingGroup));
+        delete.setEnabled(saved);
+        move.setEnabled(saved);
     }
 
     private boolean confirmDiscard() {
@@ -478,7 +519,7 @@ final class ScenarioEditor extends JPanel {
     private void reselectEditing() {
         loading = true;
         try {
-            final int index = entryIndex(editingId);
+            final int index = entryIndex(editingId, editingGroup);
             if (index >= 0) {
                 list.setSelectedIndex(index);
             } else {
@@ -489,13 +530,75 @@ final class ScenarioEditor extends JPanel {
         }
     }
 
-    private int entryIndex(final String id) {
+    /**
+     * @return the index of the scenario's entry, preferably in the group, since a scenario in
+     *         several groups has several
+     */
+    private int entryIndex(final String id, final String group) {
+        int found = -1;
         for (int i = 0; i < entries.size(); i++) {
-            if (entries.get(i).id().equals(id)) {
-                return i;
+            if (entries.get(i) instanceof final Entry entry && entry.id().equals(id)) {
+                if (entry.group().equals(group)) {
+                    return i;
+                }
+                if (found < 0) {
+                    found = i;
+                }
             }
         }
-        return -1;
+        return found;
+    }
+
+    private void move() {
+        final JComboBox<String> groupField = groupChooser(editingGroup);
+        final JPanel panel = new JPanel();
+        Form.on(panel).row("Group", groupField, Form.hint("empty for none; a new one is created"));
+        if (JOptionPane.showConfirmDialog(this, panel, "Move " + editingId,
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        final String group = chosenGroup(groupField);
+        if (group.equals(editingGroup)) {
+            return;
+        }
+        try {
+            repository.move(editingId, editingGroup, group);
+        } catch (final IllegalArgumentException | IOException e) {
+            showError(e.getMessage());
+            return;
+        }
+        // Unsaved changes stay in the editor and are saved to the new place
+        editingGroup = group;
+        reload(editingId);
+        updateState();
+        showInfo("Moved to " + repository.file(editingId, group));
+        host.scenariosChanged(editingId);
+    }
+
+    /**
+     * @return the group to offer for a new scenario: the one of the scenario being edited
+     */
+    private String currentGroup() {
+        return editingGroup == null ? ScenarioRepository.UNGROUPED : editingGroup;
+    }
+
+    /**
+     * An editable list of the groups, so a new one can be typed in; empty for none.
+     */
+    private JComboBox<String> groupChooser(final String selected) {
+        final List<String> groups = new ArrayList<>();
+        groups.add(ScenarioRepository.UNGROUPED);
+        groups.addAll(repository.groups());
+        final JComboBox<String> chooser = new JComboBox<>(groups.toArray(String[]::new));
+        chooser.setEditable(true);
+        chooser.setSelectedItem(selected);
+        return chooser;
+    }
+
+    private static String chosenGroup(final JComboBox<String> chooser) {
+        // The text typed last, also if the editor has not committed it yet
+        final Object item = chooser.getEditor().getItem();
+        return item == null ? ScenarioRepository.UNGROUPED : item.toString().strip();
     }
 
     private void showInfo(final String message) {

@@ -102,6 +102,32 @@ class FeedCommandTest {
     }
 
     @Test
+    void importsIntoGroupsAndListsThem(final QuarkusMainLauncher launcher) throws Exception {
+        final Path file = Files.writeString(
+                Files.createDirectories(Path.of("target/cli-test")).resolve("health.http"), """
+                # @description Checks the health
+                GET /health
+                """);
+
+        final LaunchResult imported =
+                launcher.launch("scenario", "import", "--group", "monitoring", file.toString());
+        assertThat(imported.exitCode()).isZero();
+        assertThat(imported.getOutput()).contains("target/test-scenarios/monitoring/health.http");
+        try {
+            assertThat(launcher.launch("list").getOutput())
+                    .contains("""
+                              monitoring:
+                                health         Checks the health
+                              Ungrouped:
+                                persons        Creates natural persons
+                            """);
+            assertThat(launcher.launch("render", "health").getOutput()).contains("GET /health");
+        } finally {
+            assertThat(launcher.launch("scenario", "delete", "health").exitCode()).isZero();
+        }
+    }
+
+    @Test
     void usesEnvironmentFiles(final QuarkusMainLauncher launcher) throws Exception {
         final Path directory = Files.createDirectories(Path.of("target/test-environments"));
         final Path staging = Files.writeString(directory.resolve("staging.properties"), """

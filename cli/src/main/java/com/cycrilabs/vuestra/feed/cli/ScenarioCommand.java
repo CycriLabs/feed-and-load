@@ -21,7 +21,7 @@ import picocli.CommandLine.Spec;
 
 @Command(name = "scenario", mixinStandardHelpOptions = true,
         description = { "Manages the .http scenario files.",
-                "They are kept in feed.scenarios-dir." })
+                "They are kept in feed.scenarios-dir; its folders are the groups." })
 public class ScenarioCommand implements Runnable {
     @Spec
     CommandSpec spec;
@@ -39,6 +39,9 @@ public class ScenarioCommand implements Runnable {
             description = "Copies .http files into the scenarios, named after the file.")
     int importFiles(
             @Parameters(paramLabel = "FILE", arity = "1..*") final List<Path> files,
+            @Option(names = { "-g", "--group" }, paramLabel = "GROUP",
+                    description = "Group to import into, created if needed; none by default.")
+            final String group,
             @Option(names = { "-f", "--force" },
                     description = "Replace scenario files that already exist.") final boolean force) {
         final ScenarioRepository repository = config.scenarioRepository();
@@ -49,7 +52,8 @@ public class ScenarioCommand implements Runnable {
                         .formatted(id, repository.file(id)), ExitCode.USAGE);
             }
             try {
-                final Scenario scenario = repository.importFile(file);
+                final Scenario scenario = repository.importFile(file,
+                        group == null ? ScenarioRepository.UNGROUPED : group);
                 out().printf("Imported %s as '%s' to %s%n", file, scenario.id(),
                         repository.file(scenario.id()));
             } catch (final IllegalArgumentException e) {
@@ -93,8 +97,9 @@ public class ScenarioCommand implements Runnable {
     int delete(@Parameters(paramLabel = "SCENARIO") final String id) {
         final ScenarioRepository repository = config.scenarioRepository();
         try {
+            final Path file = repository.file(id);
             repository.delete(id);
-            out().printf("Deleted %s%n", repository.file(id));
+            out().printf("Deleted %s%n", file);
             out().flush();
             return ExitCode.OK;
         } catch (final IllegalArgumentException e) {

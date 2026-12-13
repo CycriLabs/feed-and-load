@@ -1,7 +1,6 @@
 package com.cycrilabs.vuestra.feed.gui;
 
 import java.awt.BorderLayout;
-import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -20,13 +19,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.BorderFactory;
-import javax.swing.DefaultListCellRenderer;
+import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
@@ -78,7 +76,9 @@ public class MainWindow extends JFrame {
 
     private final JComboBox<String> environments = new JComboBox<>();
     private final JLabel environmentDetails = Form.hint();
-    private final JComboBox<Scenario> scenarios = new JComboBox<>();
+    // Scenarios under group headings, see GroupHeadings
+    private final DefaultComboBoxModel<Object> scenarioRows = GroupHeadings.comboBoxModel();
+    private final JComboBox<Object> scenarios = new JComboBox<>(scenarioRows);
     private final JLabel scenarioDescription = Form.hint();
     private final JSpinner count = new JSpinner(new SpinnerNumberModel(100, 1, 1_000_000, 10));
     private final JSpinner concurrency = new JSpinner(new SpinnerNumberModel(10, 1, 500, 1));
@@ -150,15 +150,7 @@ public class MainWindow extends JFrame {
         });
         reloadEnvironments(config.defaultEnvironment());
 
-        scenarios.setRenderer(new DefaultListCellRenderer() {
-            @Override
-            public Component getListCellRendererComponent(final JList<?> list, final Object value,
-                    final int index, final boolean selected, final boolean focused) {
-                return super.getListCellRendererComponent(list,
-                        value instanceof final Scenario scenario ? scenario.id() : value, index,
-                        selected, focused);
-            }
-        });
+        scenarios.setRenderer(GroupHeadings.renderer(value -> ((Scenario) value).id()));
         scenarios.addActionListener(e -> {
             if (!reloadingScenarios) {
                 showScenario();
@@ -266,9 +258,10 @@ public class MainWindow extends JFrame {
         final Catalog catalog = repository.load();
         reloadingScenarios = true;
         try {
-            scenarios.removeAllItems();
-            catalog.scenarios().forEach(scenarios::addItem);
-            catalog.find(id).ifPresent(scenarios::setSelectedItem);
+            scenarioRows.removeAllElements();
+            scenarioRows.addAll(GroupHeadings.rows(catalog.scenarios(), catalog::group));
+            catalog.find(id).or(() -> catalog.scenarios().stream().findFirst())
+                    .ifPresent(scenarioRows::setSelectedItem);
         } finally {
             reloadingScenarios = false;
         }

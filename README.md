@@ -35,6 +35,7 @@ feed-and-load run ./contracts.http -n 10              # a scenario file that is 
 
 feed-and-load render persons -n 3                     # print the requests instead of sending them
 feed-and-load scenario import contracts.http          # copy into the scenarios directory
+feed-and-load scenario import -g policies policy.http # into a group, i.e. a folder
 feed-and-load scenario export persons -o persons.http # write a scenario to a file
 feed-and-load scenario delete contracts
 ```
@@ -70,8 +71,9 @@ Pick the environment and scenario, the number of records, concurrency, rate and 
 parameters, then start. Failures are listed as they happen; after the run the summary is shown
 and the full report can be saved as JSON.
 
-The *Scenarios* tab lists the scenarios and edits their files: new, import, export, save, delete,
-and *Preview*, which fills in one request with the environment and parameters of the *Run* tab.
+The *Scenarios* tab lists the scenarios by group and edits their files: new, import, export, save,
+*Move…* to another group, delete, and *Preview*, which fills in one request with the environment
+and parameters of the *Run* tab.
 *Refresh* in the preview fills in the request of the next record, with new generated values,
 without sending the setup requests again.
 Saving checks the file first; invalid files are listed with their error.
@@ -90,6 +92,20 @@ so it can be written and tried out there as well. No scenarios come with the too
 files in `~/.feed-and-load/scenarios` (see [Configuration](#configuration)), and the scenario id
 is the file name. The files are read for every command, so changes made in IntelliJ need no
 restart.
+
+The folders in the scenarios directory are groups, which the GUI and `list` show the scenarios
+under; files directly in the directory are ungrouped, and deeper folders are ignored. The id does
+not include the group, so `run policy-1000` works in whatever group the file is, and moving it to
+another folder keeps its id. Files of the same name in two groups are reported as invalid until
+one of them is removed.
+
+```text
+~/.feed-and-load/scenarios
+├── policies
+│   ├── policy-1000.http
+│   └── task-1000.http
+└── read-project.http
+```
 
 ### Format
 

@@ -93,11 +93,19 @@ final class ScenarioParser {
         this.lines = source.lines().toList();
     }
 
-    static Scenario parse(final String id, final String origin, final String source) {
+    /**
+     * @throws IllegalArgumentException
+     *         if the id cannot be a file name, e.g. because it contains a path
+     */
+    static void requireValidId(final String id) {
         if (!ID.matcher(id).matches()) {
             throw new IllegalArgumentException(
                     "Invalid scenario id '%s', use letters, digits, '.', '_' and '-'".formatted(id));
         }
+    }
+
+    static Scenario parse(final String id, final String origin, final String source) {
+        requireValidId(id);
         final ScenarioParser parser = new ScenarioParser(id, source);
         try {
             parser.parse();
