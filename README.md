@@ -52,6 +52,15 @@ waits for those in flight and still prints the summary.
 java -jar gui/target/feed-and-load-gui-1.0.0-SNAPSHOT-runner.jar
 ```
 
+During development, start it in Quarkus dev mode instead, which reloads changes to the `gui`
+sources. `core` is taken from the local Maven repository, so install it first and again after
+changing it:
+
+```shell
+mvn install -DskipTests -pl core
+mvn -f gui/pom.xml quarkus:dev                        # q in the terminal quits
+```
+
 Pick the environment and scenario, the number of records, concurrency, rate and the scenario
 parameters, then start. Failures are listed as they happen; after the run the summary is shown
 and the full report can be saved as JSON.
