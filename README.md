@@ -61,6 +61,12 @@ The *Scenarios* tab lists the scenarios and edits their files: new, import, expo
 and *Preview*, which fills in one request with the environment and parameters of the *Run* tab.
 Saving checks the file first; invalid files are listed with their error.
 
+The *Environments* tab lists the environments and edits their files (see
+[Environments](#environments)): new, duplicate, save, delete, *Test login*, which logs in with the
+values in the form, saved or not, and *Log out*. A login is kept until the window closes, so the
+browser login, or a password that is not stored, is needed once per environment only. A rejected
+login is forgotten, so the next run asks for the password again.
+
 ## Scenarios
 
 A scenario is a `.http` file in the format of the
@@ -156,10 +162,30 @@ loaded. IntelliJ's JavaScript response handlers (`> {% … %}`) are not supporte
 
 ## Configuration
 
+The scenario files are read from `~/.feed-and-load/scenarios`; `feed.scenarios-dir` (or
+`FEED_SCENARIOS_DIR`) points elsewhere, e.g. to a directory in a Git repository.
+
+### Environments
+
 The `local` environment is configured by default (API `http://localhost:3333`, Keycloak
 `http://localhost:8080`, realm `eam`, client `eam-js`, user `alice@maildrop.cc`). Further
-environments, or overrides, go into `config/application.properties` in the working directory, or
-into environment variables:
+environments are created in the GUI's *Environments* tab, which writes one file per environment to
+`~/.feed-and-load/environments` (`feed.environments-dir`), e.g. `staging.properties`:
+
+```properties
+api-url=https://api.staging.example.com
+auth-url=https://login.staging.example.com
+realm=eam
+client-id=eam-js
+auth=browser
+```
+
+The CLI reads the same files: `-e staging`. A file named like a configured environment replaces
+it; deleting the file brings the configured one back. The files are readable by their owner only,
+as they may contain a password.
+
+Environments can also be configured, or overridden, in `config/application.properties` in the
+working directory, or with environment variables, using the same keys:
 
 ```properties
 feed.default-environment=staging
@@ -171,10 +197,15 @@ feed.environments.staging.username=feeder@example.com
 feed.environments.staging.password=${FEED_STAGING_PASSWORD}
 ```
 
-Select an environment with `-e staging` on the command line, or in the GUI.
+### Login
 
-The scenario files are read from `~/.feed-and-load/scenarios`; `feed.scenarios-dir` (or
-`FEED_SCENARIOS_DIR`) points elsewhere, e.g. to a directory in a Git repository.
+| `auth` | How the tool logs in | Keycloak client |
+|---|---|---|
+| `password` (default) | Sends `username` and `password` to Keycloak (resource owner password grant). Without a stored `password`, the GUI asks for it at the first login and keeps it until the window closes; the CLI asks on the terminal. | *Direct access grants* enabled |
+| `browser` | Opens Keycloak's login page in the browser (authorization code grant with PKCE) and receives the redirect on a local port. No password is known to the tool; `username` is optional and filled into the login form. The tokens are renewed with the refresh token while the Keycloak session lasts. The CLI also prints the login URL, in case the browser does not open. | Valid redirect URI `http://localhost/*`, which Keycloak accepts for any port, or `http://localhost:<port>/*` with a fixed `redirect-port` |
+
+In the GUI, *Remember* decides whether the password goes into the environment file, in plain text,
+or is asked for once per session.
 
 ## Reports
 

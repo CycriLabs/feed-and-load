@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
@@ -36,7 +37,6 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
-import com.cycrilabs.vuestra.feed.core.auth.KeycloakTokenProvider;
 import com.cycrilabs.vuestra.feed.core.config.Environment;
 import com.cycrilabs.vuestra.feed.core.http.ApiClient;
 import com.cycrilabs.vuestra.feed.core.run.ScenarioSession;
@@ -58,7 +58,12 @@ final class ScenarioEditor extends JPanel {
          */
         void scenariosChanged(String id);
 
-        Environment environment();
+        /**
+         * @return the login to the environment of the run tab, empty if the user cancelled it
+         * @throws IllegalArgumentException
+         *         if the environment is invalid
+         */
+        Optional<LoginSessions.Login> login();
     }
 
     /**
@@ -401,12 +406,23 @@ final class ScenarioEditor extends JPanel {
             showError(e.getMessage());
             return;
         }
-        final Environment environment = host.environment();
+        final LoginSessions.Login login;
+        try {
+            final Optional<LoginSessions.Login> chosen = host.login();
+            if (chosen.isEmpty()) {
+                showInfo("Preview cancelled.");
+                return;
+            }
+            login = chosen.get();
+        } catch (final IllegalArgumentException e) {
+            showError(e.getMessage());
+            return;
+        }
+        final Environment environment = login.environment();
         final HttpClient httpClient =
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-        // Kept for sending the request, so the login of the setup requests is reused
-        final ApiClient apiClient = new ApiClient(httpClient, environment,
-                new KeycloakTokenProvider(httpClient, environment));
+        final ApiClient apiClient =
+                new ApiClient(httpClient, environment, login.tokenProvider());
         preview.setEnabled(false);
         showInfo("Filling in a request for %s…".formatted(environment.name()));
         CompletableFuture.supplyAsync(() -> {

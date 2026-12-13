@@ -11,7 +11,6 @@ import java.util.concurrent.Callable;
 import jakarta.inject.Inject;
 
 import com.cycrilabs.vuestra.feed.core.auth.AuthenticationException;
-import com.cycrilabs.vuestra.feed.core.auth.KeycloakTokenProvider;
 import com.cycrilabs.vuestra.feed.core.config.Environment;
 import com.cycrilabs.vuestra.feed.core.config.FeedConfig;
 import com.cycrilabs.vuestra.feed.core.http.ApiClient;
@@ -44,7 +43,7 @@ public class RenderCommand implements Callable<Integer> {
     String scenarioId;
 
     @Option(names = { "-e", "--env" }, paramLabel = "NAME",
-            description = "Environment from the configuration, defaults to feed.default-environment.")
+            description = "Environment, see the list command; defaults to feed.default-environment.")
     String environmentName;
 
     @Option(names = { "-n", "--count" }, defaultValue = "1", paramLabel = "N",
@@ -67,7 +66,7 @@ public class RenderCommand implements Callable<Integer> {
                     HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
             final ScenarioSession session = ScenarioSession.open(scenario,
                     scenario.resolveParameters(parameters), new ApiClient(httpClient, environment,
-                            new KeycloakTokenProvider(httpClient, environment)));
+                            Logins.tokenProvider(httpClient, environment, err)));
             for (int i = 0; i < count; i++) {
                 print(out, i, session.next(i));
             }

@@ -10,12 +10,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
+import com.cycrilabs.vuestra.feed.core.config.AuthMethod;
 import com.cycrilabs.vuestra.feed.core.config.Environment;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -39,6 +41,7 @@ public final class FakeVuestra implements AutoCloseable {
     private final List<Received> requests = new CopyOnWriteArrayList<>();
 
     private volatile int loginStatus = 200;
+    private volatile Set<String> rejectedGrants = Set.of();
     private volatile Function<Received, Reply> api = request -> new Reply(201, "{}");
 
     public FakeVuestra() throws IOException {
@@ -54,12 +57,29 @@ public final class FakeVuestra implements AutoCloseable {
     }
 
     public Environment environment(final String password) {
-        final URI url = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-        return new Environment("test", url, url, "eam", "eam-js", "alice@maildrop.cc", password);
+        return new Environment("test", url(), url(), "eam", "eam-js", "alice@maildrop.cc",
+                password);
+    }
+
+    public Environment browserEnvironment() {
+        return new Environment("test", url(), url(), "eam", "eam-js", AuthMethod.BROWSER,
+                "alice@maildrop.cc", null, 0);
+    }
+
+    public URI url() {
+        return URI.create("http://127.0.0.1:" + server.getAddress().getPort());
     }
 
     public FakeVuestra loginStatus(final int status) {
         loginStatus = status;
+        return this;
+    }
+
+    /**
+     * Answers token requests of the grant types, e.g. {@code refresh_token}, with HTTP 400.
+     */
+    public FakeVuestra rejectGrants(final String... grantTypes) {
+        rejectedGrants = Set.of(grantTypes);
         return this;
     }
 
@@ -81,14 +101,20 @@ public final class FakeVuestra implements AutoCloseable {
     }
 
     private void token(final HttpExchange exchange) throws IOException {
-        loginForms.add(parseForm(read(exchange)));
+        final Map<String, String> form = parseForm(read(exchange));
+        loginForms.add(form);
+        if (rejectedGrants.contains(form.get("grant_type"))) {
+            respond(exchange, 400, "{\"error\":\"invalid_grant\"}");
+            return;
+        }
         if (loginStatus != 200) {
             respond(exchange, loginStatus, "{\"error\":\"invalid_grant\"}");
             return;
         }
         final int token = tokensIssued.incrementAndGet();
-        respond(exchange, 200,
-                "{\"access_token\":\"token-%d\",\"expires_in\":300}".formatted(token));
+        respond(exchange, 200, ("{\"access_token\":\"token-%1$d\",\"expires_in\":300,"
+                + "\"refresh_token\":\"refresh-%1$d\",\"refresh_expires_in\":1800}")
+                .formatted(token));
     }
 
     private void api(final HttpExchange exchange) throws IOException {

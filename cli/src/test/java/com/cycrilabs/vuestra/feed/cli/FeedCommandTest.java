@@ -81,6 +81,42 @@ class FeedCommandTest {
     }
 
     @Test
+    void usesEnvironmentFiles(final QuarkusMainLauncher launcher) throws Exception {
+        final Path directory = Files.createDirectories(Path.of("target/test-environments"));
+        final Path staging = Files.writeString(directory.resolve("staging.properties"), """
+                api-url=https://api.staging.example.com
+                auth-url=https://login.staging.example.com
+                realm=eam
+                client-id=eam-js
+                auth=browser
+                """);
+        final Path qa = Files.writeString(directory.resolve("qa.properties"), """
+                api-url=http://127.0.0.1:9
+                auth-url=http://127.0.0.1:9
+                realm=eam
+                client-id=eam-js
+                username=feeder@example.com
+                """);
+        try {
+            assertThat(launcher.launch("list").getOutput())
+                    .contains("staging        https://api.staging.example.com with browser "
+                            + "login [")
+                    .contains("qa             http://127.0.0.1:9 as feeder@example.com [");
+
+            // No password and no terminal to ask for it
+            final LaunchResult run = launcher.launch("run", "persons", "-n", "1", "-e", "qa");
+            assertThat(run.exitCode()).isEqualTo(1);
+            assertThat(run.getErrorOutput())
+                    .contains("Environment 'qa' has no stored password");
+            // Without setup requests, rendering needs no login
+            assertThat(launcher.launch("render", "persons", "-e", "qa").exitCode()).isZero();
+        } finally {
+            Files.delete(staging);
+            Files.delete(qa);
+        }
+    }
+
+    @Test
     void reportsInvalidScenarioFiles(final QuarkusMainLauncher launcher) throws Exception {
         final Path file = Files.writeString(
                 Files.createDirectories(Path.of("target/cli-test")).resolve("typo.http"),

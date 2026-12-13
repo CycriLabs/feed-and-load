@@ -2,6 +2,7 @@ package com.cycrilabs.vuestra.feed.cli;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -55,7 +56,7 @@ public class RunCommand implements Callable<Integer> {
     String scenarioId;
 
     @Option(names = { "-e", "--env" }, paramLabel = "NAME",
-            description = "Environment from the configuration, defaults to feed.default-environment.")
+            description = "Environment, see the list command; defaults to feed.default-environment.")
     String environmentName;
 
     @Option(names = { "-n", "--count" }, defaultValue = "100", paramLabel = "N",
@@ -94,7 +95,10 @@ public class RunCommand implements Callable<Integer> {
                     environmentName == null ? config.defaultEnvironment() : environmentName);
             final RunRequest request = new RunRequest(environment, scenario, count, concurrency,
                     rate, parameters);
-            handle = new FeedRunner().start(request,
+            final HttpClient httpClient =
+                    HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+            handle = new FeedRunner(httpClient).start(request,
+                    Logins.tokenProvider(httpClient, environment, err),
                     quiet ? RunListener.NONE : progressPrinter);
         } catch (final IllegalArgumentException e) {
             err.println(e.getMessage());

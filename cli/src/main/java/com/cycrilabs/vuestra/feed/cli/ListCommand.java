@@ -5,6 +5,7 @@ import java.io.PrintWriter;
 import jakarta.inject.Inject;
 
 import com.cycrilabs.vuestra.feed.core.config.Environment;
+import com.cycrilabs.vuestra.feed.core.config.EnvironmentRepository;
 import com.cycrilabs.vuestra.feed.core.config.FeedConfig;
 import com.cycrilabs.vuestra.feed.core.scenario.Catalog;
 import com.cycrilabs.vuestra.feed.core.scenario.Scenario;
@@ -47,13 +48,22 @@ public class ListCommand implements Runnable {
             }
         }
 
+        final EnvironmentRepository environments = config.environmentRepository();
+        final EnvironmentRepository.Listing listing = environments.load();
         out.println();
-        out.println("Environments:");
-        for (final String name : config.environmentNames()) {
-            final Environment environment = config.environment(name);
-            out.printf("  %-14s %s as %s%s%n", name, environment.apiUrl(),
-                    environment.username(),
-                    name.equals(config.defaultEnvironment()) ? " (default)" : "");
+        out.printf("Environments (files in %s):%n", environments.directory().toAbsolutePath());
+        for (final Environment environment : listing.environments()) {
+            final String name = environment.name();
+            out.printf("  %-14s %s%s%s%n", name, environment.describe(),
+                    name.equals(config.defaultEnvironment()) ? " (default)" : "",
+                    environments.exists(name) ? " [" + environments.file(name) + "]" : "");
+        }
+        if (!listing.problems().isEmpty()) {
+            out.println();
+            out.println("Invalid environment files:");
+            for (final EnvironmentRepository.Problem problem : listing.problems()) {
+                out.printf("  %-14s %s%n", problem.name(), problem.message());
+            }
         }
         out.flush();
     }

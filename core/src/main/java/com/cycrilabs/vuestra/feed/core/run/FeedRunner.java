@@ -37,18 +37,33 @@ public final class FeedRunner {
     }
 
     /**
-     * Starts the run in the background.
+     * Starts the run in the background, logging in with the password of the environment.
      *
      * @throws IllegalArgumentException
      *         if the scenario parameters are invalid
      */
     public RunHandle start(final RunRequest request, final RunListener listener) {
+        return start(request, new KeycloakTokenProvider(httpClient, request.environment()),
+                listener);
+    }
+
+    /**
+     * Starts the run in the background.
+     *
+     * @param tokenProvider
+     *         the login to the request's environment; it may be shared with other runs
+     * @throws IllegalArgumentException
+     *         if the scenario parameters are invalid
+     */
+    public RunHandle start(final RunRequest request, final TokenProvider tokenProvider,
+            final RunListener listener) {
         final Map<String, String> parameters =
                 request.scenario().resolveParameters(request.parameters());
         final RunHandle handle = new RunHandle();
         Thread.ofVirtual().name("feed-" + request.scenario().id()).start(() -> {
             try {
-                handle.completion().complete(execute(request, parameters, listener, handle));
+                handle.completion().complete(
+                        execute(request, parameters, tokenProvider, listener, handle));
             } catch (final Throwable e) {
                 handle.completion().completeExceptionally(e);
             }
@@ -57,10 +72,8 @@ public final class FeedRunner {
     }
 
     private RunReport execute(final RunRequest request, final Map<String, String> parameters,
-            final RunListener listener, final RunHandle handle)
+            final TokenProvider tokenProvider, final RunListener listener, final RunHandle handle)
             throws IOException, InterruptedException {
-        final TokenProvider tokenProvider =
-                new KeycloakTokenProvider(httpClient, request.environment());
         // Fail before the first request if the login does not work
         tokenProvider.accessToken();
         final ApiClient apiClient =

@@ -17,6 +17,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -45,6 +46,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 import com.cycrilabs.vuestra.feed.core.config.Environment;
+import com.cycrilabs.vuestra.feed.core.config.EnvironmentRepository;
 import com.cycrilabs.vuestra.feed.core.config.FeedConfig;
 import com.cycrilabs.vuestra.feed.core.report.ReportFormatter;
 import com.cycrilabs.vuestra.feed.core.report.ReportWriter;
@@ -96,9 +98,12 @@ public class MainWindow extends JFrame {
 
     private final AtomicReference<Progress> latestProgress = new AtomicReference<>();
     private ScenarioRepository repository;
+    private EnvironmentRepository environmentRepository;
+    private LoginSessions sessions;
     private RunHandle running;
     private RunReport lastReport;
     private boolean reloadingScenarios;
+    private boolean reloadingEnvironments;
     private final Set<String> reportedProblems = new HashSet<>();
 
     void open(@Observes final DesktopStartupEvent event) {
@@ -114,6 +119,8 @@ public class MainWindow extends JFrame {
         });
 
         repository = config.scenarioRepository();
+        environmentRepository = config.environmentRepository();
+        sessions = new LoginSessions(edt, this::append);
 
         final JPanel run = new JPanel(new BorderLayout(0, 8));
         run.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
@@ -122,22 +129,29 @@ public class MainWindow extends JFrame {
         final ScenarioEditor editor = new ScenarioEditor(repository, editorHost(),
                 new ParametersPanel(parameterValues), edt);
         editor.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        final EnvironmentEditor environmentEditor = new EnvironmentEditor(environmentRepository,
+                sessions, environmentEditorHost(), edt);
+        environmentEditor.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
         final JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("Run", run);
         tabs.addTab("Scenarios", editor);
+        tabs.addTab("Environments", environmentEditor);
         // Pick up files changed with another editor, e.g. IntelliJ
         tabs.addChangeListener(e -> {
             if (tabs.getSelectedComponent() == run && running == null) {
                 reloadScenarios(null);
+                reloadEnvironments(null);
             }
         });
         setContentPane(tabs);
 
-        config.environmentNames().forEach(environments::addItem);
-        environments.setSelectedItem(config.defaultEnvironment());
-        environments.addActionListener(e -> showEnvironment());
-        showEnvironment();
+        environments.addActionListener(e -> {
+            if (!reloadingEnvironments) {
+                showEnvironment();
+            }
+        });
+        reloadEnvironments(config.defaultEnvironment());
 
         scenarios.setRenderer(new DefaultListCellRenderer() {
             @Override
@@ -214,8 +228,38 @@ public class MainWindow extends JFrame {
     }
 
     private void showEnvironment() {
-        final Environment environment = selectedEnvironment();
-        environmentDetails.setText(environment.apiUrl() + " as " + environment.username());
+        try {
+            environmentDetails.setText(selectedEnvironment().describe());
+        } catch (final IllegalArgumentException e) {
+            environmentDetails.setText(e.getMessage());
+        }
+    }
+
+    /**
+     * Reads the environment files again and keeps the selection, unless another environment is
+     * given.
+     */
+    private void reloadEnvironments(final String selectName) {
+        final String name = selectName != null ? selectName
+                : (String) environments.getSelectedItem();
+        final EnvironmentRepository.Listing listing = environmentRepository.load();
+        reloadingEnvironments = true;
+        try {
+            environments.removeAllItems();
+            listing.names().forEach(environments::addItem);
+            if (listing.names().contains(name)) {
+                environments.setSelectedItem(name);
+            }
+        } finally {
+            reloadingEnvironments = false;
+        }
+        showEnvironment();
+        for (final EnvironmentRepository.Problem problem : listing.problems()) {
+            if (reportedProblems.add(problem.message())) {
+                append("Invalid environment file %s: %s".formatted(problem.file(),
+                        problem.message()));
+            }
+        }
     }
 
     private void showScenario() {
@@ -262,8 +306,24 @@ public class MainWindow extends JFrame {
             }
 
             @Override
-            public Environment environment() {
-                return selectedEnvironment();
+            public Optional<LoginSessions.Login> login() {
+                return sessions.login(MainWindow.this, selectedEnvironment());
+            }
+        };
+    }
+
+    private EnvironmentEditor.Host environmentEditorHost() {
+        return new EnvironmentEditor.Host() {
+            @Override
+            public void environmentsChanged(final String name) {
+                if (running == null) {
+                    reloadEnvironments(name);
+                }
+            }
+
+            @Override
+            public String defaultEnvironment() {
+                return config.defaultEnvironment();
             }
         };
     }
@@ -275,13 +335,19 @@ public class MainWindow extends JFrame {
         final AtomicInteger loggedFailures = new AtomicInteger();
         final Scenario scenario;
         try {
-            // The file may have been changed since it was listed
+            // The files may have been changed since they were listed
             scenario = repository.load().get(selected.id());
-            request = new RunRequest(selectedEnvironment(), scenario,
+            final Optional<LoginSessions.Login> login =
+                    sessions.login(this, selectedEnvironment());
+            if (login.isEmpty()) {
+                return;
+            }
+            request = new RunRequest(login.get().environment(), scenario,
                     ((Number) count.getValue()).intValue(),
                     ((Number) concurrency.getValue()).intValue(),
                     ((Number) rate.getValue()).doubleValue(), parameters.valuesFor(scenario));
-            handle = runner.start(request, listener(loggedFailures));
+            handle = runner.start(request, login.get().tokenProvider(),
+                    listener(loggedFailures));
         } catch (final IllegalArgumentException e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Cannot start",
                     JOptionPane.WARNING_MESSAGE);
@@ -374,8 +440,16 @@ public class MainWindow extends JFrame {
         cancel.setEnabled(isRunning);
     }
 
+    /**
+     * @throws IllegalArgumentException
+     *         if the environment's file has become invalid
+     */
     private Environment selectedEnvironment() {
-        return config.environment((String) environments.getSelectedItem());
+        final String name = (String) environments.getSelectedItem();
+        if (name == null) {
+            throw new IllegalArgumentException("No environment selected");
+        }
+        return environmentRepository.get(name);
     }
 
     private void append(final String text) {
