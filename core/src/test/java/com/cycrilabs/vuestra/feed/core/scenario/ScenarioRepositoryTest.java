@@ -21,15 +21,16 @@ class ScenarioRepositoryTest {
     Path directory;
 
     @Test
-    void offersTheBundledScenariosWithoutADirectory() {
+    void hasNoScenariosWithoutADirectory() {
         final ScenarioRepository repository = new ScenarioRepository(directory.resolve("none"));
 
-        assertThat(repository.load().scenarios()).extracting(Scenario::id)
-                .containsExactly("persons", "projects", "transactions");
+        assertThat(repository.load().scenarios()).isEmpty();
+        assertThatThrownBy(() -> repository.resolve("persons"))
+                .hasMessage("Unknown scenario 'persons', known scenarios: []");
     }
 
     @Test
-    void addsAndReplacesScenariosWithFiles() throws Exception {
+    void readsTheScenarioFiles() throws Exception {
         Files.writeString(directory.resolve("ping.http"), PING);
         Files.writeString(directory.resolve("persons.http"), PING.replace("Pings", "My persons"));
         Files.writeString(directory.resolve("notes.txt"), "ignored");
@@ -38,25 +39,22 @@ class ScenarioRepositoryTest {
         final Catalog catalog = repository.load();
 
         assertThat(catalog.scenarios()).extracting(Scenario::id)
-                .containsExactly("persons", "ping", "projects", "transactions");
+                .containsExactly("persons", "ping");
         assertThat(catalog.get("persons").description()).isEqualTo("My persons");
         assertThat(catalog.get("persons").origin())
                 .isEqualTo(directory.resolve("persons.http").toString());
-        assertThat(catalog.get("projects").isBundled()).isTrue();
         assertThat(catalog.problems()).isEmpty();
     }
 
     @Test
     void reportsBrokenFilesInsteadOfFailing() throws Exception {
         Files.writeString(directory.resolve("broken.http"), "POST /a/{{nope}}\n");
-        Files.writeString(directory.resolve("projects.http"), "POST /a/{{nope}}\n");
+        Files.writeString(directory.resolve("ping.http"), PING);
 
         final Catalog catalog = new ScenarioRepository(directory).load();
 
-        assertThat(catalog.scenarios()).extracting(Scenario::id)
-                .containsExactly("persons", "transactions");
-        assertThat(catalog.problems()).extracting(Problem::id)
-                .containsExactly("broken", "projects");
+        assertThat(catalog.scenarios()).extracting(Scenario::id).containsExactly("ping");
+        assertThat(catalog.problems()).extracting(Problem::id).containsExactly("broken");
         assertThatThrownBy(() -> catalog.get("broken"))
                 .hasMessageContaining("Unknown variable 'nope'");
     }
@@ -71,17 +69,18 @@ class ScenarioRepositoryTest {
         assertThat(repository.exists("ping")).isTrue();
         assertThat(Files.readString(repository.file("ping"))).isEqualTo(PING);
 
-        repository.save("persons", PING);
-        assertThat(repository.load().get("persons").description()).isEqualTo("Pings");
+        repository.save("ping", PING.replace("Pings", "Pings again"));
+        assertThat(repository.load().get("ping").description()).isEqualTo("Pings again");
 
         final Path exported = directory.resolve("exported.http");
-        repository.export("transactions", exported);
-        assertThat(Files.readString(exported)).contains("@param account-id required uuid");
+        repository.export("ping", exported);
+        assertThat(Files.readString(exported)).contains("# @description Pings again");
 
-        repository.delete("persons");
-        assertThat(repository.load().get("persons").isBundled()).isTrue();
-        assertThatThrownBy(() -> repository.delete("persons"))
-                .hasMessage("Scenario 'persons' is bundled and cannot be deleted");
+        repository.delete("ping");
+        assertThat(repository.exists("ping")).isFalse();
+        assertThat(repository.load().scenarios()).isEmpty();
+        assertThatThrownBy(() -> repository.delete("ping"))
+                .hasMessage("There is no scenario file " + repository.file("ping"));
     }
 
     @Test
@@ -102,7 +101,6 @@ class ScenarioRepositoryTest {
         final ScenarioRepository repository = new ScenarioRepository(directory.resolve("other"));
 
         assertThat(repository.resolve(file.toString()).description()).isEqualTo("Pings");
-        assertThat(repository.resolve("persons").isBundled()).isTrue();
         assertThatThrownBy(() -> repository.resolve(directory.resolve("nope.http").toString()))
                 .hasMessageContaining("There is no file");
     }

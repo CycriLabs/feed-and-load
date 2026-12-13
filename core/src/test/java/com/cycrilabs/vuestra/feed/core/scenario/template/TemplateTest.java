@@ -65,6 +65,8 @@ class TemplateTest {
         });
         assertThat(render("{{$random.alphabetic(8)}}")).matches("[A-Za-z]{8}");
         assertThat(render("{{$random.hexadecimal(6)}}")).matches("[0-9a-f]{6}");
+        assertThatThrownBy(() -> render("{{$random.dateTime('2025-02-01', '2025-01-01')}}"))
+                .hasMessageContaining("2025-02-01 is after 2025-01-01");
     }
 
     @Test

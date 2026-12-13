@@ -21,11 +21,6 @@ import net.datafaker.Faker;
  * @see ScenarioParser for the file format
  */
 public final class Scenario {
-    /**
-     * The origin of the scenarios that come with the tool.
-     */
-    public static final String BUNDLED = "bundled";
-
     private final String id;
     private final String description;
     private final String origin;
@@ -86,14 +81,10 @@ public final class Scenario {
     }
 
     /**
-     * @return {@link #BUNDLED} or the file the scenario was read from
+     * @return where the source comes from, usually the file the scenario was read from
      */
     public String origin() {
         return origin;
-    }
-
-    public boolean isBundled() {
-        return BUNDLED.equals(origin);
     }
 
     /**

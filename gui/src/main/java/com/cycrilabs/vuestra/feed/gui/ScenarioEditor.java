@@ -45,8 +45,7 @@ import com.cycrilabs.vuestra.feed.core.scenario.Scenario;
 import com.cycrilabs.vuestra.feed.core.scenario.ScenarioRepository;
 
 /**
- * Lists the scenarios and edits their {@code .http} files. Saving a bundled scenario creates a
- * file that replaces it; deleting that file brings the bundled one back.
+ * Lists the scenarios and edits their {@code .http} files.
  */
 final class ScenarioEditor extends JPanel {
     /**
@@ -71,10 +70,7 @@ final class ScenarioEditor extends JPanel {
      */
     private record Entry(String id, Scenario scenario, Catalog.Problem problem) {
         String label() {
-            if (problem != null) {
-                return id + "  ⚠ invalid";
-            }
-            return scenario.isBundled() ? id + "  (bundled)" : id;
+            return problem != null ? id + "  ⚠ invalid" : id;
         }
     }
 
@@ -257,10 +253,7 @@ final class ScenarioEditor extends JPanel {
         if (entry.problem() != null) {
             showError(entry.problem().message());
         } else {
-            showInfo(entry.scenario().isBundled()
-                    ? "Bundled scenario. Saving it creates " + repository.file(entry.id())
-                    + ", which replaces it."
-                    : "File " + entry.scenario().origin());
+            showInfo("File " + entry.scenario().origin());
         }
     }
 
@@ -377,8 +370,7 @@ final class ScenarioEditor extends JPanel {
     }
 
     private void delete() {
-        if (JOptionPane.showConfirmDialog(this, "Delete %s?%s".formatted(repository.file(editingId),
-                        repository.isBundled(editingId) ? "\nThe bundled scenario comes back." : ""),
+        if (JOptionPane.showConfirmDialog(this, "Delete %s?".formatted(repository.file(editingId)),
                 "Delete", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
             return;
         }

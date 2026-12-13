@@ -21,8 +21,7 @@ import picocli.CommandLine.Spec;
 
 @Command(name = "scenario", mixinStandardHelpOptions = true,
         description = { "Manages the .http scenario files.",
-                "They are kept in feed.scenarios-dir; a file named like a bundled scenario "
-                        + "replaces it." })
+                "They are kept in feed.scenarios-dir." })
 public class ScenarioCommand implements Runnable {
     @Spec
     CommandSpec spec;
@@ -65,7 +64,7 @@ public class ScenarioCommand implements Runnable {
     }
 
     @Command(name = "export", mixinStandardHelpOptions = true,
-            description = "Writes a scenario, also a bundled one, as .http file.")
+            description = "Writes a scenario as .http file.")
     int export(
             @Parameters(paramLabel = "SCENARIO") final String id,
             @Option(names = { "-o", "--output" }, paramLabel = "FILE",
@@ -90,7 +89,7 @@ public class ScenarioCommand implements Runnable {
     }
 
     @Command(name = "delete", mixinStandardHelpOptions = true,
-            description = "Deletes a scenario file; a bundled scenario it replaced comes back.")
+            description = "Deletes a scenario file.")
     int delete(@Parameters(paramLabel = "SCENARIO") final String id) {
         final ScenarioRepository repository = config.scenarioRepository();
         try {

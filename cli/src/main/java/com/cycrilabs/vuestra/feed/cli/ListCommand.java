@@ -33,8 +33,7 @@ public class ListCommand implements Runnable {
 
         out.printf("Scenarios (files in %s):%n", repository.directory().toAbsolutePath());
         for (final Scenario scenario : catalog.scenarios()) {
-            out.printf("  %-14s %s%s%n", scenario.id(), scenario.description(),
-                    scenario.isBundled() ? "" : " [" + scenario.origin() + "]");
+            out.printf("  %-14s %s%n", scenario.id(), scenario.description());
             for (final ScenarioParameter parameter : scenario.parameters()) {
                 out.printf("    -P %s=…  %s%s%n", parameter.name(), parameter.description(),
                         describeDefault(parameter));

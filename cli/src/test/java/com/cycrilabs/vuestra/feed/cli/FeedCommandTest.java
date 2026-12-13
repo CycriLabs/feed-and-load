@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import io.quarkus.test.junit.main.Launch;
@@ -14,13 +15,33 @@ import io.quarkus.test.junit.main.QuarkusMainTest;
 
 @QuarkusMainTest
 class FeedCommandTest {
+    @BeforeAll
+    static void writeScenarios() throws Exception {
+        // feed.scenarios-dir of the test profile
+        final Path directory = Files.createDirectories(Path.of("target/test-scenarios"));
+        Files.writeString(directory.resolve("persons.http"), """
+                # @description Creates natural persons
+                # @param email-domain default=example.com Domain of the email addresses
+                POST /business/command/persons
+                Content-Type: application/json
+
+                {"data": {"personType": "NATURAL", "email": "{{$unique}}@{{email-domain}}"}}
+                """);
+        Files.writeString(directory.resolve("transactions.http"), """
+                # @description Creates transactions in an account
+                # @param account-id required uuid ID of the account to book into
+                POST /business/command/accounting/accounts/{{account-id}}/transactions
+                """);
+    }
+
     @Test
     @Launch("list")
     void listsScenariosAndEnvironments(final LaunchResult result) {
         assertThat(result.getOutput())
-                .contains("persons", "projects", "transactions")
+                .contains("persons        Creates natural persons")
+                .contains("transactions   Creates transactions in an account")
                 .contains("-P account-id=…  ID of the account to book into (required)")
-                .contains("-P email-domain=…  Domain of the email addresses (default: cycrilabs.com)")
+                .contains("-P email-domain=…  Domain of the email addresses (default: example.com)")
                 .contains("local          http://localhost:3333 as alice@maildrop.cc (default)");
     }
 
@@ -52,7 +73,7 @@ class FeedCommandTest {
                 .contains("POST /business/command/persons")
                 .contains("Content-Type: application/json")
                 .contains("\"personType\" : \"NATURAL\"")
-                .containsPattern("\"email\" : \"[a-z0-9]+\\.[a-z0-9]+\\.[a-z0-9]{4}1@example\\.org\"");
+                .containsPattern("\"email\" : \"[a-z0-9]{4}1@example\\.org\"");
     }
 
     @Test
@@ -70,7 +91,7 @@ class FeedCommandTest {
         assertThat(again.exitCode()).isEqualTo(2);
         assertThat(again.getErrorOutput()).contains("already exists");
 
-        assertThat(launcher.launch("list").getOutput()).contains("ping           Pings the API [");
+        assertThat(launcher.launch("list").getOutput()).contains("ping           Pings the API");
         assertThat(launcher.launch("render", "ping").getOutput()).contains("GET /ping/42");
         assertThat(launcher.launch("scenario", "export", "ping").getOutput())
                 .contains("# @description Pings the API");

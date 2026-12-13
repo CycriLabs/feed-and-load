@@ -35,7 +35,7 @@ feed-and-load run ./contracts.http -n 10              # a scenario file that is 
 
 feed-and-load render persons -n 3                     # print the requests instead of sending them
 feed-and-load scenario import contracts.http          # copy into the scenarios directory
-feed-and-load scenario export persons -o persons.http # also works for bundled scenarios
+feed-and-load scenario export persons -o persons.http # write a scenario to a file
 feed-and-load scenario delete contracts
 ```
 
@@ -79,18 +79,10 @@ login is forgotten, so the next run asks for the password again.
 
 A scenario is a `.http` file in the format of the
 [IntelliJ HTTP client](https://www.jetbrains.com/help/idea/http-client-in-product-code-editor.html),
-so it can be written and tried out there as well. Three come with the tool:
-
-| Scenario | Endpoint | Parameters |
-|---|---|---|
-| `persons` | `POST /business/command/persons` | `email-domain` (default `cycrilabs.com`) |
-| `projects` | `POST /business/command/projects` | – |
-| `transactions` | `POST /business/command/accounting/accounts/{account-id}/transactions` | `account-id` (required), `category-id`, `to` (default: today), `from` (default: 90 days before `to`) |
-
-Further scenarios are files in `~/.feed-and-load/scenarios` (see [Configuration](#configuration)),
-the scenario id is the file name. A file named like a bundled scenario replaces it; deleting the
-file brings the bundled one back. The files are read for every command, so changes made in
-IntelliJ need no restart.
+so it can be written and tried out there as well. No scenarios come with the tool: they are the
+files in `~/.feed-and-load/scenarios` (see [Configuration](#configuration)), and the scenario id
+is the file name. The files are read for every command, so changes made in IntelliJ need no
+restart.
 
 ### Format
 

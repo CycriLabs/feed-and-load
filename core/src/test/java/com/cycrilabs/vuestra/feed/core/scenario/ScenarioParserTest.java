@@ -3,6 +3,8 @@ package com.cycrilabs.vuestra.feed.core.scenario;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -51,7 +53,6 @@ class ScenarioParserTest {
         assertThat(scenario.id()).isEqualTo("contracts");
         assertThat(scenario.description()).isEqualTo("Creates contracts");
         assertThat(scenario.origin()).isEqualTo("contracts.http");
-        assertThat(scenario.isBundled()).isFalse();
         assertThat(scenario.parameters()).extracting(ScenarioParameter::name)
                 .containsExactly("account-id", "holder-type", "note", "since");
         assertThat(scenario.parameters().getFirst().required()).isTrue();
@@ -89,6 +90,40 @@ class ScenarioParserTest {
                 Map.entry("Content-Type", "application/json"), Map.entry("X-Holder", "p1"));
         assertThat(request.body()).startsWith("{\n  \"holder\": \"p1\",\n  \"since\": \"20")
                 .endsWith("\"note\": \"a b\"\n}");
+    }
+
+    @Test
+    void resolvesAndValidatesParameters() {
+        final Scenario scenario = Scenario.parse("transactions", "transactions.http", """
+                # @param account-id required uuid ID of the account to book into
+                # @param category-id uuid ID of the category
+                # @param to date default={{$today}} Last issue date
+                # @param from date default={{to | minusDays(90)}} First issue date
+                POST /accounts/{{account-id}}/transactions
+                """);
+        final String accountId = "dc8214da-60ec-4278-a8b2-07b6355662a6";
+
+        final Map<String, String> resolved = scenario.resolveParameters(
+                Map.of("account-id", accountId));
+
+        assertThat(LocalDate.parse(resolved.get("to"))).isEqualTo(LocalDate.now(ZoneOffset.UTC));
+        assertThat(LocalDate.parse(resolved.get("from")))
+                .isEqualTo(LocalDate.parse(resolved.get("to")).minusDays(90));
+        assertThat(resolved).doesNotContainKey("category-id");
+        assertThat(scenario.resolveParameters(Map.of("account-id", accountId, "to", "2025-03-31")))
+                .containsEntry("from", "2024-12-31");
+
+        assertThatThrownBy(() -> scenario.resolveParameters(Map.of("account-id", "nope")))
+                .hasMessageContaining("must be a UUID");
+        assertThatThrownBy(() -> scenario.resolveParameters(
+                Map.of("account-id", accountId, "from", "01.02.2025")))
+                .hasMessageContaining("must be a date");
+        assertThatThrownBy(() -> scenario.resolveParameters(Map.of()))
+                .hasMessage("Scenario 'transactions' requires the parameter 'account-id' "
+                        + "(ID of the account to book into)");
+        assertThatThrownBy(() -> scenario.resolveParameters(
+                Map.of("account-id", accountId, "colour", "blue")))
+                .hasMessageContaining("Unknown parameter 'colour'");
     }
 
     @Test

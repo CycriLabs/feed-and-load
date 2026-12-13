@@ -3,7 +3,6 @@ package com.cycrilabs.vuestra.feed.core.run;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -19,14 +18,16 @@ import com.cycrilabs.vuestra.feed.core.FakeVuestra.Reply;
 import com.cycrilabs.vuestra.feed.core.auth.AuthenticationException;
 import com.cycrilabs.vuestra.feed.core.http.Json;
 import com.cycrilabs.vuestra.feed.core.report.RunReport;
-import com.cycrilabs.vuestra.feed.core.scenario.Catalog;
 import com.cycrilabs.vuestra.feed.core.scenario.Scenario;
-import com.cycrilabs.vuestra.feed.core.scenario.ScenarioRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 
 class FeedRunnerTest {
-    private static final Catalog BUNDLED =
-            new ScenarioRepository(Path.of("target/no-scenarios")).load();
+    private static final Scenario PERSONS = Scenario.parse("persons", "test", """
+            POST /business/command/persons
+            Content-Type: application/json
+
+            {"data": {"lastName": "{{$random.name.lastName}}"}, "metadata": {}}
+            """);
     private static final String ACCOUNT_ID = "dc8214da-60ec-4278-a8b2-07b6355662a6";
 
     private final FeedRunner runner = new FeedRunner();
@@ -128,7 +129,7 @@ class FeedRunnerTest {
     @Test
     void urlEncodesCredentials() throws Exception {
         final RunRequest request = new RunRequest(vuestra.environment("p&ss=w+rd"),
-                BUNDLED.get("persons"), 1, 1, 0, Map.of());
+                PERSONS, 1, 1, 0, Map.of());
 
         runner.start(request, RunListener.NONE).await();
 
@@ -154,10 +155,14 @@ class FeedRunnerTest {
 
     @Test
     void rejectsInvalidParametersBeforeStarting() {
-        final RunRequest unknown = new RunRequest(vuestra.environment(), BUNDLED.get("persons"), 1,
-                1, 0, Map.of("colour", "blue"));
-        final RunRequest missing = new RunRequest(vuestra.environment(),
-                BUNDLED.get("transactions"), 1, 1, 0, Map.of());
+        final Scenario transactions = Scenario.parse("transactions", "test", """
+                # @param account-id required uuid ID of the account to book into
+                POST /business/command/accounting/accounts/{{account-id}}/transactions
+                """);
+        final RunRequest unknown = new RunRequest(vuestra.environment(), PERSONS, 1, 1, 0,
+                Map.of("colour", "blue"));
+        final RunRequest missing = new RunRequest(vuestra.environment(), transactions, 1, 1, 0,
+                Map.of());
 
         assertThatThrownBy(() -> runner.start(unknown, RunListener.NONE))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -265,8 +270,7 @@ class FeedRunnerTest {
     }
 
     private RunRequest request(final int count, final int concurrency, final double rate) {
-        return new RunRequest(vuestra.environment(), BUNDLED.get("persons"), count, concurrency,
-                rate, Map.of());
+        return new RunRequest(vuestra.environment(), PERSONS, count, concurrency, rate, Map.of());
     }
 
     private static void sleep(final Duration duration) {
