@@ -38,6 +38,7 @@ feed-and-load scenario import contracts.http          # copy into the scenarios 
 feed-and-load scenario import -g policies policy.http # into a group, i.e. a folder
 feed-and-load scenario export persons -o persons.http # write a scenario to a file
 feed-and-load scenario delete contracts
+feed-and-load --workspace ./feed list                 # scenarios and environments of another workspace
 ```
 
 `render` sends only the setup requests of a scenario (see below), so it needs no login for a
@@ -89,9 +90,9 @@ login is forgotten, so the next run asks for the password again.
 A scenario is a `.http` file in the format of the
 [IntelliJ HTTP client](https://www.jetbrains.com/help/idea/http-client-in-product-code-editor.html),
 so it can be written and tried out there as well. No scenarios come with the tool: they are the
-files in `~/.feed-and-load/scenarios` (see [Configuration](#configuration)), and the scenario id
-is the file name. The files are read for every command, so changes made in IntelliJ need no
-restart.
+files in `scenarios` in the workspace, `~/.feed-and-load` by default (see
+[Configuration](#configuration)), and the scenario id is the file name. The files are read for
+every command, so changes made in IntelliJ need no restart.
 
 The folders in the scenarios directory are groups, which the GUI and `list` show the scenarios
 under; files directly in the directory are ungrouped, and deeper folders are ignored. The id does
@@ -185,15 +186,33 @@ loaded. IntelliJ's JavaScript response handlers (`> {% … %}`) are not supporte
 
 ## Configuration
 
-The scenario files are read from `~/.feed-and-load/scenarios`; `feed.scenarios-dir` (or
-`FEED_SCENARIOS_DIR`) points elsewhere, e.g. to a directory in a Git repository.
+The scenario and environment files are kept in the workspace, `~/.feed-and-load` by default:
+
+```text
+~/.feed-and-load
+├── scenarios      the .http scenario files, see Scenarios
+└── environments   the environment files, see Environments
+```
+
+`feed.workspace` (or `FEED_WORKSPACE`) points elsewhere, e.g. to a directory in a Git repository
+that the team shares, and the CLI's `--workspace` (`-w`) overrides it for one command:
+
+```shell
+feed-and-load --workspace ~/projects/policies/feed list
+FEED_WORKSPACE=~/projects/policies/feed java -jar gui/target/feed-and-load-gui-1.0.0-SNAPSHOT-runner.jar
+```
+
+`list` shows the workspace in use. The directories are created when the first file is written.
+`feed.scenarios-dir` (`FEED_SCENARIOS_DIR`) and `feed.environments-dir` (`FEED_ENVIRONMENTS_DIR`)
+put one of the two directories elsewhere; they take precedence over the workspace, also over
+`--workspace`.
 
 ### Environments
 
 The `local` environment is configured by default (API `http://localhost:3333`, Keycloak
 `http://localhost:8080`, realm `eam`, client `eam-js`, user `alice@maildrop.cc`). Further
 environments are created in the GUI's *Environments* tab, which writes one file per environment to
-`~/.feed-and-load/environments` (`feed.environments-dir`), e.g. `staging.properties`:
+`environments` in the workspace, e.g. `staging.properties`:
 
 ```properties
 api-url=https://api.staging.example.com

@@ -90,8 +90,9 @@ public class RunCommand implements Callable<Integer> {
         final ProgressPrinter progressPrinter = new ProgressPrinter(err);
         final RunHandle handle;
         try {
-            final Scenario scenario = config.scenarioRepository().resolve(scenarioId);
-            final Environment environment = config.environment(
+            final Path workspace = FeedCommand.workspace(spec, config);
+            final Scenario scenario = config.scenarioRepository(workspace).resolve(scenarioId);
+            final Environment environment = config.environmentRepository(workspace).get(
                     environmentName == null ? config.defaultEnvironment() : environmentName);
             final RunRequest request = new RunRequest(environment, scenario, count, concurrency,
                     rate, parameters);

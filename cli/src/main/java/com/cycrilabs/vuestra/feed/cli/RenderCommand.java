@@ -3,6 +3,7 @@ package com.cycrilabs.vuestra.feed.cli;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.net.http.HttpClient;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -59,8 +60,9 @@ public class RenderCommand implements Callable<Integer> {
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
         try {
-            final Scenario scenario = config.scenarioRepository().resolve(scenarioId);
-            final Environment environment = config.environment(
+            final Path workspace = FeedCommand.workspace(spec, config);
+            final Scenario scenario = config.scenarioRepository(workspace).resolve(scenarioId);
+            final Environment environment = config.environmentRepository(workspace).get(
                     environmentName == null ? config.defaultEnvironment() : environmentName);
             final HttpClient httpClient =
                     HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
