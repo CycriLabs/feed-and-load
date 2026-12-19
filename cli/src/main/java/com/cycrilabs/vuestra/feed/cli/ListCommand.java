@@ -1,6 +1,7 @@
 package com.cycrilabs.vuestra.feed.cli;
 
 import java.io.PrintWriter;
+import java.nio.file.Path;
 
 import jakarta.inject.Inject;
 
@@ -28,9 +29,11 @@ public class ListCommand implements Runnable {
     @Override
     public void run() {
         final PrintWriter out = spec.commandLine().getOut();
-        final ScenarioRepository repository = config.scenarioRepository();
+        final Path workspace = FeedCommand.workspace(spec, config);
+        final ScenarioRepository repository = config.scenarioRepository(workspace);
         final Catalog catalog = repository.load();
 
+        out.printf("Workspace: %s%n%n", workspace.toAbsolutePath());
         out.printf("Scenarios (files in %s):%n", repository.directory().toAbsolutePath());
         // With groups, the scenarios are listed under their group, indented once more
         final String indent = catalog.hasGroups() ? "  " : "";
@@ -56,7 +59,7 @@ public class ListCommand implements Runnable {
             }
         }
 
-        final EnvironmentRepository environments = config.environmentRepository();
+        final EnvironmentRepository environments = config.environmentRepository(workspace);
         final EnvironmentRepository.Listing listing = environments.load();
         out.println();
         out.printf("Environments (files in %s):%n", environments.directory().toAbsolutePath());

@@ -25,14 +25,22 @@ public interface FeedConfig {
     Map<String, EnvironmentConfig> environments();
 
     /**
-     * @return the directory of the {@code .http} scenario files, see {@link ScenarioRepository}
+     * @return the directory that holds the {@code scenarios} and {@code environments} directories,
+     *         unless {@link #scenariosDir()} or {@link #environmentsDir()} point elsewhere
      */
-    String scenariosDir();
+    String workspace();
 
     /**
-     * @return the directory of the environment files, see {@link EnvironmentRepository}
+     * @return the directory of the {@code .http} scenario files, see {@link ScenarioRepository};
+     *         {@code scenarios} in the workspace by default
      */
-    String environmentsDir();
+    Optional<String> scenariosDir();
+
+    /**
+     * @return the directory of the environment files, see {@link EnvironmentRepository};
+     *         {@code environments} in the workspace by default
+     */
+    Optional<String> environmentsDir();
 
     interface EnvironmentConfig {
         URI apiUrl();
@@ -65,10 +73,27 @@ public interface FeedConfig {
     }
 
     default ScenarioRepository scenarioRepository() {
-        return new ScenarioRepository(Path.of(scenariosDir()));
+        return scenarioRepository(Path.of(workspace()));
+    }
+
+    /**
+     * @param workspace
+     *        the workspace to use instead of {@link #workspace()}, e.g. given on the command line
+     */
+    default ScenarioRepository scenarioRepository(final Path workspace) {
+        return new ScenarioRepository(scenariosDir().map(Path::of)
+                .orElseGet(() -> workspace.resolve("scenarios")));
     }
 
     default EnvironmentRepository environmentRepository() {
+        return environmentRepository(Path.of(workspace()));
+    }
+
+    /**
+     * @param workspace
+     *        the workspace to use instead of {@link #workspace()}, e.g. given on the command line
+     */
+    default EnvironmentRepository environmentRepository(final Path workspace) {
         final Map<String, Environment> configured = new TreeMap<>();
         environments().forEach((name, config) -> {
             try {
@@ -81,7 +106,8 @@ public interface FeedConfig {
                         .formatted(name, e.getMessage()), e);
             }
         });
-        return new EnvironmentRepository(Path.of(environmentsDir()), configured);
+        return new EnvironmentRepository(environmentsDir().map(Path::of)
+                .orElseGet(() -> workspace.resolve("environments")), configured);
     }
 
     /**

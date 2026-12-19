@@ -21,13 +21,18 @@ import picocli.CommandLine.Spec;
 
 @Command(name = "scenario", mixinStandardHelpOptions = true,
         description = { "Manages the .http scenario files.",
-                "They are kept in feed.scenarios-dir; its folders are the groups." })
+                "They are kept in the scenarios directory of the workspace; its folders are the "
+                        + "groups." })
 public class ScenarioCommand implements Runnable {
     @Spec
     CommandSpec spec;
 
     @Inject
     FeedConfig config;
+
+    private ScenarioRepository repository() {
+        return config.scenarioRepository(FeedCommand.workspace(spec, config));
+    }
 
     @Override
     public void run() {
@@ -44,7 +49,7 @@ public class ScenarioCommand implements Runnable {
             final String group,
             @Option(names = { "-f", "--force" },
                     description = "Replace scenario files that already exist.") final boolean force) {
-        final ScenarioRepository repository = config.scenarioRepository();
+        final ScenarioRepository repository = repository();
         for (final Path file : files) {
             final String id = Scenario.idOf(file);
             if (repository.exists(id) && !force) {
@@ -74,7 +79,7 @@ public class ScenarioCommand implements Runnable {
             @Option(names = { "-o", "--output" }, paramLabel = "FILE",
                     description = "File to write, instead of printing the scenario.")
             final Path target) {
-        final ScenarioRepository repository = config.scenarioRepository();
+        final ScenarioRepository repository = repository();
         try {
             if (target == null) {
                 out().print(repository.load().get(id).source());
@@ -95,7 +100,7 @@ public class ScenarioCommand implements Runnable {
     @Command(name = "delete", mixinStandardHelpOptions = true,
             description = "Deletes a scenario file.")
     int delete(@Parameters(paramLabel = "SCENARIO") final String id) {
-        final ScenarioRepository repository = config.scenarioRepository();
+        final ScenarioRepository repository = repository();
         try {
             final Path file = repository.file(id);
             repository.delete(id);

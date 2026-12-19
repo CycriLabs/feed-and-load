@@ -17,8 +17,8 @@ import io.quarkus.test.junit.main.QuarkusMainTest;
 class FeedCommandTest {
     @BeforeAll
     static void writeScenarios() throws Exception {
-        // feed.scenarios-dir of the test profile
-        final Path directory = Files.createDirectories(Path.of("target/test-scenarios"));
+        // feed.workspace of the test profile
+        final Path directory = Files.createDirectories(Path.of("target/test-workspace/scenarios"));
         Files.writeString(directory.resolve("persons.http"), """
                 # @description Creates natural persons
                 # @param email-domain default=example.com Domain of the email addresses
@@ -42,7 +42,48 @@ class FeedCommandTest {
                 .contains("transactions   Creates transactions in an account")
                 .contains("-P account-id=…  ID of the account to book into (required)")
                 .contains("-P email-domain=…  Domain of the email addresses (default: example.com)")
-                .contains("local          http://localhost:3333 as alice@maildrop.cc (default)");
+                .contains("local          http://localhost:3333 as alice@maildrop.cc (default)")
+                .containsPattern("Workspace: .*target/test-workspace\\R");
+    }
+
+    @Test
+    void usesTheWorkspaceOfTheCommandLine(final QuarkusMainLauncher launcher) throws Exception {
+        final Path workspace = Path.of("target/cli-test/other-workspace");
+        Files.writeString(Files.createDirectories(workspace.resolve("scenarios"))
+                .resolve("ping.http"), """
+                # @description Pings the API
+                GET /ping
+                """);
+        Files.writeString(Files.createDirectories(workspace.resolve("environments"))
+                .resolve("qa.properties"), """
+                api-url=http://127.0.0.1:9
+                auth-url=http://127.0.0.1:9
+                realm=eam
+                client-id=eam-js
+                username=feeder@example.com
+                """);
+
+        // Before and after the subcommand
+        for (final String[] args : new String[][] {
+                { "--workspace", workspace.toString(), "list" },
+                { "list", "-w", workspace.toString() } }) {
+            final LaunchResult list = launcher.launch(args);
+            assertThat(list.exitCode()).isZero();
+            assertThat(list.getOutput())
+                    .contains("Workspace: " + workspace.toAbsolutePath())
+                    .contains("ping           Pings the API")
+                    .contains("qa             http://127.0.0.1:9")
+                    .doesNotContain("persons");
+        }
+        assertThat(launcher.launch("-w", workspace.toString(), "render", "ping", "-e", "qa")
+                .getOutput()).contains("GET /ping");
+
+        final Path file = Files.writeString(workspace.resolve("health.http"), "GET /health\n");
+        final LaunchResult imported = launcher.launch("scenario", "import", "-f", "-w",
+                workspace.toString(), file.toString());
+        assertThat(imported.exitCode()).isZero();
+        assertThat(workspace.resolve("scenarios/health.http")).exists();
+        assertThat(launcher.launch("render", "health").exitCode()).isEqualTo(2);
     }
 
     @Test
@@ -112,7 +153,7 @@ class FeedCommandTest {
         final LaunchResult imported =
                 launcher.launch("scenario", "import", "--group", "monitoring", file.toString());
         assertThat(imported.exitCode()).isZero();
-        assertThat(imported.getOutput()).contains("target/test-scenarios/monitoring/health.http");
+        assertThat(imported.getOutput()).contains("target/test-workspace/scenarios/monitoring/health.http");
         try {
             assertThat(launcher.launch("list").getOutput())
                     .contains("""
@@ -129,7 +170,7 @@ class FeedCommandTest {
 
     @Test
     void usesEnvironmentFiles(final QuarkusMainLauncher launcher) throws Exception {
-        final Path directory = Files.createDirectories(Path.of("target/test-environments"));
+        final Path directory = Files.createDirectories(Path.of("target/test-workspace/environments"));
         final Path staging = Files.writeString(directory.resolve("staging.properties"), """
                 api-url=https://api.staging.example.com
                 auth-url=https://login.staging.example.com
