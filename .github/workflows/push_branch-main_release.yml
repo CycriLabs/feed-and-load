@@ -36,7 +36,7 @@ jobs:
             ${{ runner.os }}-maven-build-cache-
 
       - name: Test
-        run: mvn -B -U -e -Dmaven.build.cache.enabled=true verify
+        run: ./mvnw -B -U -e -Dmaven.build.cache.enabled=true verify
 
   release:
     name: Release
@@ -83,7 +83,7 @@ jobs:
           cache: 'maven'
 
       - name: Set next snapshot
-        run: mvn versions:set -DnextSnapshot=true && mvn versions:commit
+        run: ./mvnw versions:set -DnextSnapshot=true && ./mvnw versions:commit
 
       - name: Commit changes
         uses: EndBug/add-and-commit@v9
