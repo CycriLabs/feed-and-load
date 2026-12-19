@@ -76,7 +76,9 @@ The *Scenarios* tab lists the scenarios by group and edits their files: new, imp
 *Move…* to another group, delete, and *Preview*, which fills in one request with the environment
 and parameters of the *Run* tab.
 *Refresh* in the preview fills in the request of the next record, with new generated values,
-without sending the setup requests again.
+without sending the setup requests again. Choosing another *Environment* in the preview logs in
+there and sends the setup requests again before filling in the request; if that fails or the
+login is cancelled, the preview stays on its environment. The *Run* tab keeps its own.
 Saving checks the file first; invalid files are listed with their error.
 
 The *Environments* tab lists the environments and edits their files (see

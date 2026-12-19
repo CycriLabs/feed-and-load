@@ -2,6 +2,7 @@ package com.cycrilabs.vuestra.feed.gui;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -16,7 +17,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 
 import javax.swing.BorderFactory;
@@ -58,11 +61,25 @@ final class ScenarioEditor extends JPanel {
         void scenariosChanged(String id);
 
         /**
-         * @return the login to the environment of the run tab, empty if the user cancelled it
+         * @return the environment of the run tab, which the preview starts with
          * @throws IllegalArgumentException
-         *         if the environment is invalid
+         *         if none is selected
          */
-        Optional<LoginSessions.Login> login();
+        String selectedEnvironment();
+
+        /**
+         * @return the names of the valid environments
+         */
+        List<String> environmentNames();
+
+        /**
+         * @param parent
+         *         the window to ask for the password over
+         * @return the login to the environment, empty if the user cancelled it
+         * @throws IllegalArgumentException
+         *         if the environment is unknown or invalid
+         */
+        Optional<LoginSessions.Login> login(Component parent, String environment);
     }
 
     /**
@@ -168,8 +185,9 @@ final class ScenarioEditor extends JPanel {
         move.addActionListener(e -> move());
         move.setToolTipText("Moves the scenario file to another group, i.e. folder");
         preview.addActionListener(e -> preview());
-        preview.setToolTipText("Fills in one request with the parameters below and the "
-                + "environment of the run tab, to look at and send; setup requests are sent");
+        preview.setToolTipText("Fills in one request with the parameters below, in the "
+                + "environment of the run tab or another one, to look at and send; setup "
+                + "requests are sent");
 
         final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
         List.of(create, importFile, export, save, move, delete, preview).forEach(buttons::add);
@@ -448,60 +466,77 @@ final class ScenarioEditor extends JPanel {
     private void preview() {
         final Scenario scenario;
         final Map<String, String> values;
+        final String environment;
         try {
             scenario = Scenario.parse(editingId, "editor", source.getText());
             parameters.show(scenario);
             values = scenario.resolveParameters(parameters.valuesFor(scenario));
+            environment = host.selectedEnvironment();
         } catch (final IllegalArgumentException e) {
             showError(e.getMessage());
             return;
         }
-        final LoginSessions.Login login;
-        try {
-            final Optional<LoginSessions.Login> chosen = host.login();
-            if (chosen.isEmpty()) {
+        final RequestDialog.Opener opener =
+                (parent, name) -> openRequests(parent, scenario, values, name);
+        preview.setEnabled(false);
+        showInfo("Filling in a request for %s…".formatted(environment));
+        opener.open(this, environment).whenCompleteAsync((opened, error) -> {
+            preview.setEnabled(true);
+            final Throwable failure = error instanceof CompletionException
+                    && error.getCause() != null ? error.getCause() : error;
+            if (failure instanceof CancellationException) {
                 showInfo("Preview cancelled.");
                 return;
             }
+            if (failure != null) {
+                showError(failure.getMessage());
+                return;
+            }
+            final RequestDialog dialog;
+            try {
+                dialog = new RequestDialog(this, scenario.id(), host.environmentNames(), opened,
+                        opener, source.getFont(), edt);
+            } catch (final RuntimeException e) {
+                showError(e.getMessage());
+                return;
+            }
+            showInfo("Preview of a request for " + environment);
+            dialog.setVisible(true);
+        }, edt);
+    }
+
+    /**
+     * Logs in to the environment, here, and sends the setup requests of the scenario, in the
+     * background.
+     */
+    private CompletableFuture<RequestDialog.Requests> openRequests(final Component parent,
+            final Scenario scenario, final Map<String, String> values, final String name) {
+        final LoginSessions.Login login;
+        try {
+            final Optional<LoginSessions.Login> chosen = host.login(parent, name);
+            if (chosen.isEmpty()) {
+                return CompletableFuture.failedFuture(new CancellationException("Cancelled"));
+            }
             login = chosen.get();
         } catch (final IllegalArgumentException e) {
-            showError(e.getMessage());
-            return;
+            return CompletableFuture.failedFuture(e);
         }
         final Environment environment = login.environment();
         final HttpClient httpClient =
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
         final ApiClient apiClient =
                 new ApiClient(httpClient, environment, login.tokenProvider());
-        preview.setEnabled(false);
-        showInfo("Filling in a request for %s…".formatted(environment.name()));
-        CompletableFuture.supplyAsync(() -> {
+        return CompletableFuture.supplyAsync(() -> {
             try {
-                return ScenarioSession.open(scenario, values, apiClient);
+                final ScenarioSession session = ScenarioSession.open(scenario, values, apiClient);
+                return new RequestDialog.Requests(environment.name(), session::next, apiClient);
             } catch (final IOException e) {
                 throw new IllegalStateException(e.getMessage(), e);
             } catch (final InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("Interrupted", e);
             }
-        }, Thread.ofVirtual()::start).whenCompleteAsync((session, error) -> {
-            preview.setEnabled(true);
-            if (error != null) {
-                final Throwable cause = error.getCause() == null ? error : error.getCause();
-                showError(cause.getMessage());
-                return;
-            }
-            final RequestDialog dialog;
-            try {
-                dialog = new RequestDialog(this, "Preview of %s on %s".formatted(scenario.id(),
-                        environment.name()), session::next, apiClient, source.getFont(), edt);
-            } catch (final RuntimeException e) {
-                showError(e.getMessage());
-                return;
-            }
-            showInfo("Preview of a request for " + environment.name());
-            dialog.setVisible(true);
-        }, edt);
+        }, Thread.ofVirtual()::start);
     }
 
     private void changed() {

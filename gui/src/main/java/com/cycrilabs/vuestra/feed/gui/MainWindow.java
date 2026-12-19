@@ -1,6 +1,7 @@
 package com.cycrilabs.vuestra.feed.gui;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -16,6 +17,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -390,8 +392,19 @@ public class MainWindow extends JFrame {
             }
 
             @Override
-            public Optional<LoginSessions.Login> login() {
-                return sessions.login(MainWindow.this, selectedEnvironment());
+            public String selectedEnvironment() {
+                return MainWindow.this.selectedEnvironment().name();
+            }
+
+            @Override
+            public List<String> environmentNames() {
+                return environmentRepository.load().names();
+            }
+
+            @Override
+            public Optional<LoginSessions.Login> login(final Component parent,
+                    final String environment) {
+                return sessions.login(parent, environmentRepository.get(environment));
             }
         };
     }
