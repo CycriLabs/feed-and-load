@@ -127,6 +127,7 @@ public class MainWindow extends JFrame {
 
     void open(@Observes final DesktopStartupEvent event) {
         setTitle("Feed and Load");
+        AppIcon.apply(this);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
