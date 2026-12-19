@@ -116,6 +116,15 @@ final class LoginSessions {
     }
 
     /**
+     * Forgets the entered passwords, e.g. when another workspace is opened: its environments may
+     * have the same names but other servers. Logins stay as long as their environment is the
+     * same.
+     */
+    void forgetPasswords() {
+        passwords.clear();
+    }
+
+    /**
      * Forgets the login and the entered password, e.g. to log in as someone else.
      */
     void forget(final String name) {

@@ -4,10 +4,14 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Toolkit;
+import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -17,6 +21,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.prefs.Preferences;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
@@ -25,6 +30,9 @@ import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JMenu;
+import javax.swing.JMenuBar;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
@@ -32,6 +40,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
+import javax.swing.KeyStroke;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.Timer;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -39,6 +48,8 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
+
+import org.eclipse.microprofile.config.ConfigProvider;
 
 import com.cycrilabs.vuestra.feed.core.config.Environment;
 import com.cycrilabs.vuestra.feed.core.config.EnvironmentRepository;
@@ -65,6 +76,8 @@ public class MainWindow extends JFrame {
     private static final int PROGRESS_REFRESH_MILLIS = 100;
     private static final DateTimeFormatter REPORT_TIMESTAMP =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+    // Ordinal of META-INF/microprofile-config.properties, which has the default feed.workspace
+    private static final int DEFAULTS_ORDINAL = 100;
 
     @Inject
     FeedConfig config;
@@ -93,9 +106,16 @@ public class MainWindow extends JFrame {
     private final JTextArea log = new JTextArea(14, 80);
     private final Timer progressTimer = new Timer(PROGRESS_REFRESH_MILLIS, event -> showProgress());
 
+    private final JMenuItem openWorkspace = new JMenuItem("Open workspace…");
+    private final Workspaces workspaces =
+            new Workspaces(Preferences.userNodeForPackage(MainWindow.class));
+
     private final AtomicReference<Progress> latestProgress = new AtomicReference<>();
+    private Path workspace;
     private ScenarioRepository repository;
     private EnvironmentRepository environmentRepository;
+    private ScenarioEditor editor;
+    private EnvironmentEditor environmentEditor;
     private LoginSessions sessions;
     private RunHandle running;
     private RunReport lastReport;
@@ -115,18 +135,20 @@ public class MainWindow extends JFrame {
             }
         });
 
-        repository = config.scenarioRepository();
-        environmentRepository = config.environmentRepository();
+        workspace = workspaces.initial(Path.of(config.workspace()).toAbsolutePath().normalize(),
+                isWorkspaceConfigured());
+        repository = config.scenarioRepository(workspace);
+        environmentRepository = config.environmentRepository(workspace);
         sessions = new LoginSessions(edt, this::append);
 
         final JPanel run = new JPanel(new BorderLayout(0, 8));
         run.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         run.add(form(), BorderLayout.NORTH);
         run.add(output(), BorderLayout.CENTER);
-        final ScenarioEditor editor = new ScenarioEditor(repository, editorHost(),
+        editor = new ScenarioEditor(repository, editorHost(),
                 new ParametersPanel(parameterValues), edt);
         editor.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-        final EnvironmentEditor environmentEditor = new EnvironmentEditor(environmentRepository,
+        environmentEditor = new EnvironmentEditor(environmentRepository,
                 sessions, environmentEditorHost(), edt);
         environmentEditor.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
@@ -142,6 +164,8 @@ public class MainWindow extends JFrame {
             }
         });
         setContentPane(tabs);
+        setJMenuBar(menuBar());
+        showWorkspace();
 
         environments.addActionListener(e -> {
             if (!reloadingEnvironments) {
@@ -174,6 +198,88 @@ public class MainWindow extends JFrame {
         setMinimumSize(new Dimension(720, 520));
         setLocationRelativeTo(null);
         setVisible(true);
+    }
+
+    /**
+     * @return whether {@code feed.workspace} is set, e.g. with {@code FEED_WORKSPACE}, rather than
+     *         being the default; then it takes precedence over the workspace opened last
+     */
+    private static boolean isWorkspaceConfigured() {
+        return ConfigProvider.getConfig().getConfigValue("feed.workspace").getSourceOrdinal()
+                > DEFAULTS_ORDINAL;
+    }
+
+    private JMenuBar menuBar() {
+        final int shortcut = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        openWorkspace.setMnemonic(KeyEvent.VK_O);
+        openWorkspace.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, shortcut));
+        openWorkspace.setToolTipText("Opens another directory with scenarios and environments");
+        openWorkspace.addActionListener(e -> openWorkspace());
+        final JMenuItem quit = new JMenuItem("Quit");
+        quit.setMnemonic(KeyEvent.VK_Q);
+        quit.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Q, shortcut));
+        // Like closing the window, which cancels a run
+        quit.addActionListener(
+                e -> dispatchEvent(new WindowEvent(this, WindowEvent.WINDOW_CLOSING)));
+
+        final JMenu file = new JMenu("File");
+        file.setMnemonic(KeyEvent.VK_F);
+        file.add(openWorkspace);
+        file.addSeparator();
+        file.add(quit);
+        final JMenuBar bar = new JMenuBar();
+        bar.add(file);
+        return bar;
+    }
+
+    /**
+     * Shows the workspace in the title, as the window works with its files.
+     */
+    private void showWorkspace() {
+        setTitle("Feed and Load – " + display(workspace));
+    }
+
+    /**
+     * @return the path, with {@code ~} for the home directory
+     */
+    private static String display(final Path path) {
+        final Path home = Path.of(System.getProperty("user.home"));
+        return path.startsWith(home) ? Path.of("~").resolve(home.relativize(path)).toString()
+                : path.toString();
+    }
+
+    private void openWorkspace() {
+        final JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Open workspace");
+        chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        chooser.setAcceptAllFileFilterUsed(false);
+        if (Files.isDirectory(workspace)) {
+            chooser.setCurrentDirectory(workspace.toFile());
+        }
+        if (chooser.showDialog(this, "Open") != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        final Path chosen = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+        if (chosen.equals(workspace) || running != null
+                || !editor.confirmDiscard() || !environmentEditor.confirmDiscard()) {
+            return;
+        }
+        useWorkspace(chosen);
+    }
+
+    private void useWorkspace(final Path chosen) {
+        workspace = chosen;
+        repository = config.scenarioRepository(workspace);
+        environmentRepository = config.environmentRepository(workspace);
+        sessions.forgetPasswords();
+        reportedProblems.clear();
+        editor.use(repository);
+        environmentEditor.use(environmentRepository);
+        reloadEnvironments(null);
+        reloadScenarios(null);
+        workspaces.opened(workspace);
+        showWorkspace();
+        append("Opened the workspace " + workspace);
     }
 
     private JPanel form() {
@@ -417,6 +523,7 @@ public class MainWindow extends JFrame {
         parameters.setEnabled(!isRunning);
         start.setEnabled(!isRunning);
         cancel.setEnabled(isRunning);
+        openWorkspace.setEnabled(!isRunning);
     }
 
     /**
