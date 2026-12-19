@@ -12,19 +12,36 @@ Feeds generated data via a REST API, e.g. to fill a local installation with pers
 
 ## Building
 
+Java 25 is needed; Maven comes with the Maven wrapper, which downloads it on first use:
+
 ```shell
-mvn install
+./mvnw install
 ```
 
 This produces two executable jars:
 
-- `cli/target/feed-and-load-cli-1.0.0-SNAPSHOT-runner.jar`
-- `gui/target/feed-and-load-gui-1.0.0-SNAPSHOT-runner.jar`
+- `cli/target/feed-and-load-cli-<version>-runner.jar`
+- `gui/target/feed-and-load-gui-<version>-runner.jar`
+
+## Starting
+
+`start.sh` starts the GUI or the CLI, and builds the jar first if it is missing (Linux and macOS;
+on Windows, use `mvnw.cmd install` and `java -jar`):
+
+```shell
+./start.sh --gui                       # the GUI
+./start.sh --cli list                  # the CLI; everything after --cli goes to it
+./start.sh --build --gui               # build first, e.g. after pulling changes
+```
+
+It works from any directory, so relative paths given to the CLI stay relative to the current one.
+It checks for Java 25 (`JAVA_HOME`, or else `java` on the `PATH`), and passes `JAVA_OPTS` to
+`java` and the environment, e.g. `FEED_WORKSPACE`, to the application.
 
 ## Command line
 
 ```shell
-alias feed-and-load='java -jar cli/target/feed-and-load-cli-1.0.0-SNAPSHOT-runner.jar'
+alias feed-and-load="$PWD/start.sh --cli"
 
 feed-and-load list                                    # scenarios, their parameters, environments
 feed-and-load run persons -n 200                      # 200 persons, 10 requests in flight
@@ -56,7 +73,7 @@ waits for those in flight and still prints the summary.
 ## GUI
 
 ```shell
-java -jar gui/target/feed-and-load-gui-1.0.0-SNAPSHOT-runner.jar
+./start.sh --gui
 ```
 
 During development, start it in Quarkus dev mode instead, which reloads changes to the `gui`
@@ -64,8 +81,8 @@ sources. `core` is taken from the local Maven repository, so install it first an
 changing it:
 
 ```shell
-mvn install -DskipTests -pl core
-mvn -f gui/pom.xml quarkus:dev                        # q in the terminal quits
+./mvnw install -DskipTests -pl core
+./mvnw -f gui/pom.xml quarkus:dev                     # q in the terminal quits
 ```
 
 Pick the environment and scenario, the number of records, concurrency, rate and the scenario
@@ -209,7 +226,7 @@ that the team shares, and the CLI's `--workspace` (`-w`) overrides it for one co
 
 ```shell
 feed-and-load --workspace ~/projects/policies/feed list
-FEED_WORKSPACE=~/projects/policies/feed java -jar gui/target/feed-and-load-gui-1.0.0-SNAPSHOT-runner.jar
+FEED_WORKSPACE=~/projects/policies/feed ./start.sh --gui
 ```
 
 `list` and the GUI show the workspace in use; the GUI can also switch to another one (see

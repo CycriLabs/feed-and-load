@@ -21,7 +21,7 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "mvn -B versions:set -DnewVersion=${nextRelease.version} -Pgithub && mvn versions:commit -Pgithub"
+        "prepareCmd": "./mvnw -B versions:set -DnewVersion=${nextRelease.version} -Pgithub && ./mvnw versions:commit -Pgithub"
       }
     ],
     [
