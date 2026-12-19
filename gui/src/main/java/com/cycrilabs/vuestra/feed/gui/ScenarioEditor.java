@@ -93,7 +93,7 @@ final class ScenarioEditor extends JPanel {
             """;
     private static final int PARSE_DELAY_MILLIS = 500;
 
-    private final ScenarioRepository repository;
+    private ScenarioRepository repository;
     private final Host host;
     private final Executor edt;
 
@@ -200,6 +200,27 @@ final class ScenarioEditor extends JPanel {
         add(buttons, BorderLayout.NORTH);
         add(split, BorderLayout.CENTER);
         reload(null);
+    }
+
+    /**
+     * Shows the scenario files of another workspace. Unsaved changes are dropped: ask with
+     * {@link #confirmDiscard()} first.
+     */
+    void use(final ScenarioRepository scenarios) {
+        repository = scenarios;
+        editingId = null;
+        editingGroup = null;
+        dirty = false;
+        loading = true;
+        try {
+            source.setText("");
+        } finally {
+            loading = false;
+        }
+        parseTimer.stop();
+        showInfo("Files in " + scenarios.directory().toAbsolutePath());
+        reload(null);
+        updateState();
     }
 
     /**
@@ -510,7 +531,10 @@ final class ScenarioEditor extends JPanel {
         move.setEnabled(saved);
     }
 
-    private boolean confirmDiscard() {
+    /**
+     * @return whether there are no unsaved changes, or the user agreed to drop them
+     */
+    boolean confirmDiscard() {
         return !dirty || JOptionPane.showConfirmDialog(this,
                 "Discard the changes to %s?".formatted(editingId), "Unsaved changes",
                 JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;

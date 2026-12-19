@@ -85,6 +85,14 @@ values in the form, saved or not, and *Log out*. A login is kept until the windo
 browser login, or a password that is not stored, is needed once per environment only. A rejected
 login is forgotten, so the next run asks for the password again.
 
+The window title shows the workspace (see [Configuration](#configuration)). *File › Open
+workspace…* (Ctrl+O, ⌘O on macOS) switches to another directory, which all tabs then show, and
+the GUI opens it again at the next start. A workspace set
+with `feed.workspace` or `FEED_WORKSPACE` takes precedence over the one opened last. Switching is
+not possible during a run, and unsaved changes in the editors are asked about first. Logins are
+kept for environments that are the same in both workspaces; entered passwords are forgotten, as an
+environment of the same name may be another server.
+
 ## Scenarios
 
 A scenario is a `.http` file in the format of the
@@ -202,7 +210,8 @@ feed-and-load --workspace ~/projects/policies/feed list
 FEED_WORKSPACE=~/projects/policies/feed java -jar gui/target/feed-and-load-gui-1.0.0-SNAPSHOT-runner.jar
 ```
 
-`list` shows the workspace in use. The directories are created when the first file is written.
+`list` and the GUI show the workspace in use; the GUI can also switch to another one (see
+[GUI](#gui)). The directories are created when the first file is written.
 `feed.scenarios-dir` (`FEED_SCENARIOS_DIR`) and `feed.environments-dir` (`FEED_ENVIRONMENTS_DIR`)
 put one of the two directories elsewhere; they take precedence over the workspace, also over
 `--workspace`.

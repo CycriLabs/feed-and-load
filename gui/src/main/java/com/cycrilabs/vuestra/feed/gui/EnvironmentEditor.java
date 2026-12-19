@@ -80,7 +80,7 @@ final class EnvironmentEditor extends JPanel {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final Color ERROR = new Color(0xB0, 0x20, 0x20);
 
-    private final EnvironmentRepository repository;
+    private EnvironmentRepository repository;
     private final LoginSessions sessions;
     private final Host host;
     private final Executor edt;
@@ -195,6 +195,19 @@ final class EnvironmentEditor extends JPanel {
         add(buttons, BorderLayout.NORTH);
         add(split, BorderLayout.CENTER);
         reload(host.defaultEnvironment());
+    }
+
+    /**
+     * Shows the environment files of another workspace. Unsaved changes are dropped: ask with
+     * {@link #confirmDiscard()} first.
+     */
+    void use(final EnvironmentRepository environments) {
+        repository = environments;
+        editingName = null;
+        editingValid = false;
+        dirty = false;
+        fill(null);
+        reload(null);
     }
 
     /**
@@ -529,7 +542,10 @@ final class EnvironmentEditor extends JPanel {
                 + redirectUri + ".");
     }
 
-    private boolean confirmDiscard() {
+    /**
+     * @return whether there are no unsaved changes, or the user agreed to drop them
+     */
+    boolean confirmDiscard() {
         return !dirty || JOptionPane.showConfirmDialog(this,
                 "Discard the changes to %s?".formatted(editingName), "Unsaved changes",
                 JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;
