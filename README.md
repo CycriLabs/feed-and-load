@@ -250,7 +250,7 @@ cannot hand responses on and its relative paths break when a file moves to anoth
 | `{{$random.expression("#{Name.first_name} #{numerify '###'}")}}` | A Datafaker expression |
 | `{{$random.integer(from, to)}}`, `{{$random.float(from, to)}}` | A number from `from` (inclusive) to `to` (exclusive) |
 | `{{$random.oneOf('A', 'B', 'C')}}` | One of the values |
-| `{{$random.date(from, to)}}`, `{{$random.dateTime(from, to)}}` | A date, or a date and time in UTC, between two dates (inclusive) |
+| `{{$random.date(from, to)}}`, `{{$random.dateTime(from, to)}}` | A date, or a date and time in UTC in whole seconds, between two dates (inclusive) |
 | `{{$random.uuid}}`, `{{$random.alphabetic(n)}}`, `{{$random.alphanumeric(n)}}`, `{{$random.hexadecimal(n)}}`, `{{$random.email}}` | As in IntelliJ |
 | `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$today}}` | As in IntelliJ, plus today's date |
 | `{{$unique}}`, `{{$runTag}}`, `{{$sequence}}` | Each run has a random four-character run tag; with the record number it makes values that must be unique, such as emails (`ada.lovelace.k3f912@cycrilabs.com`), unique across runs |

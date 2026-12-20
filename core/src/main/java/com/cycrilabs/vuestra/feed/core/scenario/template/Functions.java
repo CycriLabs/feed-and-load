@@ -125,17 +125,16 @@ final class Functions {
     }
 
     /**
-     * @return a random date and time, with milliseconds, from the start of the first date to the
-     * end of the second, in UTC
+     * @return a random date and time in whole seconds, from the start of the first date to the end
+     * of the second, in UTC; APIs often reject fractions of a second
      */
     private static Object dateTime(final Scope scope, final List<Object> arguments) {
         final LocalDate from = Values.date(arguments.get(0));
         final LocalDate to = Values.date(arguments.get(1));
         requireOrdered(from, to);
-        final long start = from.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli();
-        final long end = to.atTime(LocalTime.MAX).toInstant(ZoneOffset.UTC).toEpochMilli();
-        return LocalDateTime.ofInstant(Instant.ofEpochMilli(random().nextLong(start, end + 1)),
-                ZoneOffset.UTC);
+        final long start = from.atStartOfDay().toEpochSecond(ZoneOffset.UTC);
+        final long end = to.atTime(LocalTime.MAX).toEpochSecond(ZoneOffset.UTC);
+        return LocalDateTime.ofEpochSecond(random().nextLong(start, end + 1), 0, ZoneOffset.UTC);
     }
 
     private static String characters(final String alphabet, final Object length) {
