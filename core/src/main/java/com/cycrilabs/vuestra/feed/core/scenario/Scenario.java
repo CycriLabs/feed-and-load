@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -16,7 +17,8 @@ import com.cycrilabs.vuestra.feed.core.scenario.template.Template;
 import net.datafaker.Faker;
 
 /**
- * The requests that create one kind of data, read from a {@code .http} file.
+ * The requests that create one kind of data, read from a {@code .http} file. A scenario without a
+ * request for the records is a playbook: it runs its setup requests and calls once.
  *
  * @see ScenarioParser for the file format
  */
@@ -27,12 +29,16 @@ public final class Scenario {
     private final String source;
     private final List<ScenarioParameter> parameters;
     private final Map<String, Template> defaults;
-    private final List<RequestTemplate> setups;
+    private final List<Step> setups;
     private final RequestTemplate request;
 
+    /**
+     * @param request
+     *         {@code null} for a playbook
+     */
     Scenario(final String id, final String description, final String origin, final String source,
             final List<ScenarioParameter> parameters, final Map<String, Template> defaults,
-            final List<RequestTemplate> setups, final RequestTemplate request) {
+            final List<Step> setups, final RequestTemplate request) {
         this.id = id;
         this.description = description;
         this.origin = origin;
@@ -98,25 +104,54 @@ public final class Scenario {
         return parameters;
     }
 
+    Set<String> parameterNames() {
+        return parameters.stream().map(ScenarioParameter::name).collect(Collectors.toSet());
+    }
+
     /**
-     * @return the requests to send once before the first record, in order
+     * @return the setup requests and calls to run once before the first record, in order
      */
-    public List<RequestTemplate> setups() {
+    public List<Step> setups() {
         return setups;
     }
 
     /**
-     * @return the request to send for every record
+     * @return the calls of other scenarios, in order
      */
-    public RequestTemplate request() {
-        return request;
+    public List<ScenarioCall> calls() {
+        return setups.stream()
+                .filter(ScenarioCall.class::isInstance)
+                .map(ScenarioCall.class::cast)
+                .toList();
+    }
+
+    /**
+     * @return the request to send for every record, empty for a playbook
+     */
+    public Optional<RequestTemplate> request() {
+        return Optional.ofNullable(request);
+    }
+
+    /**
+     * @return whether the scenario has no request for records, so it runs its setup requests and
+     * calls once
+     */
+    public boolean isPlaybook() {
+        return request == null;
     }
 
     /**
      * Creates the request for the next record. The scope must be a new one for every record, as
      * the {@code @let} values are defined in it.
+     *
+     * @throws IllegalStateException
+     *         if the scenario is a playbook
      */
     public FeedRequest next(final Scope scope) {
+        if (request == null) {
+            throw new IllegalStateException(
+                    "'%s' is a playbook, it has no request for records".formatted(id));
+        }
         return request.render(scope);
     }
 
@@ -129,9 +164,7 @@ public final class Scenario {
      *         if a parameter is unknown, a required one is missing or a value is invalid
      */
     public Map<String, String> resolveParameters(final Map<String, String> given) {
-        final Set<String> known = parameters.stream()
-                .map(ScenarioParameter::name)
-                .collect(Collectors.toSet());
+        final Set<String> known = parameterNames();
         for (final String name : given.keySet()) {
             if (!known.contains(name)) {
                 throw new IllegalArgumentException(

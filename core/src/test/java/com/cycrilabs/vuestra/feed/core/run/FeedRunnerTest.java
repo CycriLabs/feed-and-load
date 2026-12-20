@@ -18,6 +18,7 @@ import com.cycrilabs.vuestra.feed.core.FakeVuestra.Reply;
 import com.cycrilabs.vuestra.feed.core.auth.AuthenticationException;
 import com.cycrilabs.vuestra.feed.core.http.Json;
 import com.cycrilabs.vuestra.feed.core.report.RunReport;
+import com.cycrilabs.vuestra.feed.core.scenario.Catalog;
 import com.cycrilabs.vuestra.feed.core.scenario.Scenario;
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -28,6 +29,7 @@ class FeedRunnerTest {
 
             {"data": {"lastName": "{{$random.name.lastName}}"}, "metadata": {}}
             """);
+    private static final Catalog NO_CALLS = new Catalog(List.of(), Map.of(), List.of());
     private static final String ACCOUNT_ID = "dc8214da-60ec-4278-a8b2-07b6355662a6";
 
     private final FeedRunner runner = new FeedRunner();
@@ -129,7 +131,7 @@ class FeedRunnerTest {
     @Test
     void urlEncodesCredentials() throws Exception {
         final RunRequest request = new RunRequest(vuestra.environment("p&ss=w+rd"),
-                PERSONS, 1, 1, 0, Map.of());
+                PERSONS, 1, 1, 0, Map.of(), NO_CALLS);
 
         runner.start(request, RunListener.NONE).await();
 
@@ -160,9 +162,9 @@ class FeedRunnerTest {
                 POST /business/command/accounting/accounts/{{account-id}}/transactions
                 """);
         final RunRequest unknown = new RunRequest(vuestra.environment(), PERSONS, 1, 1, 0,
-                Map.of("colour", "blue"));
+                Map.of("colour", "blue"), NO_CALLS);
         final RunRequest missing = new RunRequest(vuestra.environment(), transactions, 1, 1, 0,
-                Map.of());
+                Map.of(), NO_CALLS);
 
         assertThatThrownBy(() -> runner.start(unknown, RunListener.NONE))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -194,7 +196,7 @@ class FeedRunnerTest {
                 : new Reply(201, "{}"));
 
         final RunReport report = runner.start(new RunRequest(vuestra.environment(), scenario, 20,
-                4, 0, Map.of("account-id", ACCOUNT_ID)), RunListener.NONE).await();
+                4, 0, Map.of("account-id", ACCOUNT_ID), NO_CALLS), RunListener.NONE).await();
 
         assertThat(report.summary().succeeded()).isEqualTo(20);
         assertThat(vuestra.requests().getFirst().method()).isEqualTo("GET");
@@ -226,7 +228,7 @@ class FeedRunnerTest {
         vuestra.api(request -> new Reply(503, "down"));
 
         final RunHandle handle = runner.start(new RunRequest(vuestra.environment(), scenario, 5,
-                1, 0, Map.of()), RunListener.NONE);
+                1, 0, Map.of(), NO_CALLS), RunListener.NONE);
 
         assertThatThrownBy(handle::await)
                 .isInstanceOf(ExecutionException.class)
@@ -250,7 +252,7 @@ class FeedRunnerTest {
         vuestra.api(request -> new Reply(200, "{\"content\": []}"));
 
         final RunHandle handle = runner.start(new RunRequest(vuestra.environment(), scenario, 5,
-                1, 0, Map.of()), RunListener.NONE);
+                1, 0, Map.of(), NO_CALLS), RunListener.NONE);
 
         assertThatThrownBy(handle::await)
                 .isInstanceOf(ExecutionException.class)
@@ -270,7 +272,8 @@ class FeedRunnerTest {
     }
 
     private RunRequest request(final int count, final int concurrency, final double rate) {
-        return new RunRequest(vuestra.environment(), PERSONS, count, concurrency, rate, Map.of());
+        return new RunRequest(vuestra.environment(), PERSONS, count, concurrency, rate, Map.of(),
+                NO_CALLS);
     }
 
     private static void sleep(final Duration duration) {

@@ -2,13 +2,17 @@ package com.cycrilabs.vuestra.feed.cli;
 
 import java.io.PrintWriter;
 
+import com.cycrilabs.vuestra.feed.core.report.ReportFormatter;
+import com.cycrilabs.vuestra.feed.core.report.RunReport;
 import com.cycrilabs.vuestra.feed.core.run.Progress;
 import com.cycrilabs.vuestra.feed.core.run.RequestResult;
 import com.cycrilabs.vuestra.feed.core.run.RunListener;
+import com.cycrilabs.vuestra.feed.core.run.RunRequest;
 
 /**
  * Prints the progress on one line that is rewritten in place on a terminal, and every tenth of
- * the run otherwise, e.g. when the output goes to a CI log.
+ * the run otherwise, e.g. when the output goes to a CI log. Calls of other scenarios get a line
+ * when they start and when they finish.
  */
 final class ProgressPrinter implements RunListener {
     private static final long INTERVAL_NANOS = 200_000_000L;
@@ -46,6 +50,22 @@ final class ProgressPrinter implements RunListener {
                 err.flush();
             }
         }
+    }
+
+    @Override
+    public synchronized void onCallStarted(final RunRequest call) {
+        finish();
+        err.println(call.scenario().isPlaybook()
+                ? "Calling the playbook %s…".formatted(call.scenario().id())
+                : "Calling %s for %d record%s…".formatted(call.scenario().id(), call.count(),
+                        call.count() == 1 ? "" : "s"));
+        err.flush();
+    }
+
+    @Override
+    public synchronized void onCallFinished(final RunReport report) {
+        err.println("Called " + ReportFormatter.call(report));
+        err.flush();
     }
 
     /**

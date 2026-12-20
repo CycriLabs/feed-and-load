@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -40,8 +41,13 @@ import com.cycrilabs.vuestra.feed.core.scenario.template.TemplateException;
  * Requests are separated by lines starting with {@code ###}. The tags are comments, so IntelliJ
  * ignores them: {@code @description} and {@code @param} describe the scenario, {@code @setup}
  * marks a request sent once before the first record whose JSON response is bound to the name,
- * and {@code @let} defines a value per record. Exactly one request is not a setup request; it is
- * sent for every record.
+ * and {@code @let} defines a value per record. A block with {@code @call SCENARIO [-n N]
+ * [NAME=VALUE …]} instead of a request runs another scenario once before the first record; with
+ * {@code @setup} its responses are bound to the name. At most one request is not a setup request;
+ * it is sent for every record. A scenario without one is a playbook.
+ * <p>
+ * The called scenarios are not checked here, as only the file is known; see
+ * {@link Catalog#check(Scenario)}.
  */
 final class ScenarioParser {
     /**
@@ -56,6 +62,7 @@ final class ScenarioParser {
             "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\\s+(.+?)(?:\\s+HTTP/[0-9.]+)?$");
     private static final Pattern HEADER = Pattern.compile("^([A-Za-z0-9!#$%&'*+.^_`|~-]+):\\s*(.*)$");
     private static final Pattern LET = Pattern.compile("^(\\S+)\\s*=\\s*(.*)$");
+    private static final Pattern ARGUMENT = Pattern.compile("^([^=\\s]+)=(.*)$", Pattern.DOTALL);
 
     private enum State {
         COMMENTS, HEADERS, BODY
@@ -74,6 +81,10 @@ final class ScenarioParser {
         final List<Header> headers = new ArrayList<>();
         final StringBuilder body = new StringBuilder();
         int bodyLine;
+        int callLine;
+        String callScenario;
+        OptionalInt callCount = OptionalInt.empty();
+        final Map<String, String> callArguments = new LinkedHashMap<>();
     }
 
     private final String id;
@@ -81,7 +92,7 @@ final class ScenarioParser {
     private String description = "";
     private final List<ScenarioParameter> parameters = new ArrayList<>();
     private final Map<String, Template> defaults = new LinkedHashMap<>();
-    private final List<RequestTemplate> setups = new ArrayList<>();
+    private final List<Step> setups = new ArrayList<>();
     private final List<RequestTemplate> requests = new ArrayList<>();
     /**
      * Parameters, setups and the API URL, i.e. what all requests can refer to.
@@ -114,7 +125,8 @@ final class ScenarioParser {
                     e.getMessage()), e);
         }
         return new Scenario(id, parser.description, origin, source, parser.parameters,
-                parser.defaults, parser.setups, parser.requests.getFirst());
+                parser.defaults, parser.setups,
+                parser.requests.isEmpty() ? null : parser.requests.getFirst());
     }
 
     private void parse() {
@@ -155,10 +167,16 @@ final class ScenarioParser {
         }
         finish(block);
 
-        if (requests.size() != 1) {
+        if (requests.size() > 1) {
+            throw new IllegalArgumentException(("A scenario has at most one request without "
+                    + "@setup, sent for every record, but has %d: in lines %s").formatted(
+                    requests.size(), requests.stream()
+                            .map(request -> String.valueOf(request.line()))
+                            .collect(Collectors.joining(", "))));
+        }
+        if (requests.isEmpty() && setups.isEmpty()) {
             throw new IllegalArgumentException(
-                    "A scenario needs exactly one request without @setup, sent for every record, "
-                            + "but has " + requests.size());
+                    "A scenario needs a request, sent for every record, or a @call");
         }
     }
 
@@ -177,6 +195,7 @@ final class ScenarioParser {
                 block.setupName = value;
             }
             case "let" -> let(block, value, number);
+            case "call" -> call(block, value, number);
             // Other tags, e.g. IntelliJ's @name or @no-log, do not matter here
             default -> {
             }
@@ -236,6 +255,70 @@ final class ScenarioParser {
         globals.add(name);
     }
 
+    /**
+     * {@code # @call SCENARIO [-n N] [NAME=VALUE …]}; a value is a word, quoted, or may contain
+     * {@code {{…}}} placeholders with spaces.
+     */
+    private void call(final Block block, final String declaration, final int number) {
+        if (block.callScenario != null) {
+            throw new IllegalArgumentException(
+                    "Line %d: a block can only have one @call, separate them with ###".formatted(
+                            number));
+        }
+        final ParameterReader reader = new ParameterReader(declaration);
+        final String scenario = reader.word();
+        if (scenario.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Line %d: expected '@call SCENARIO [-n N] [NAME=VALUE …]'".formatted(number));
+        }
+        try {
+            requireValidId(scenario);
+        } catch (final IllegalArgumentException e) {
+            throw new IllegalArgumentException("Line %d: %s".formatted(number, e.getMessage()), e);
+        }
+        block.callScenario = scenario;
+        block.callLine = number;
+        while (!reader.rest().isEmpty()) {
+            if (reader.keyword("-n")) {
+                block.callCount = OptionalInt.of(count(reader.word(), number));
+                continue;
+            }
+            final String argument = reader.argument(number);
+            final Matcher matcher = ARGUMENT.matcher(argument);
+            if (!matcher.matches()) {
+                throw new IllegalArgumentException(
+                        "Line %d: expected an argument like 'name=value' but got '%s'".formatted(
+                                number, argument));
+            }
+            if (block.callArguments.put(matcher.group(1), unquote(matcher.group(2))) != null) {
+                throw new IllegalArgumentException("Line %d: the argument '%s' is given twice"
+                        .formatted(number, matcher.group(1)));
+            }
+        }
+    }
+
+    private static int count(final String value, final int number) {
+        try {
+            final int count = Integer.parseInt(value);
+            if (count >= 1) {
+                return count;
+            }
+        } catch (final NumberFormatException e) {
+            // Reported below
+        }
+        throw new IllegalArgumentException(
+                "Line %d: -n needs a number of records of at least 1, got '%s'".formatted(number,
+                        value));
+    }
+
+    private static String unquote(final String value) {
+        if (value.length() >= 2 && (value.startsWith("\"") && value.endsWith("\"")
+                || value.startsWith("'") && value.endsWith("'"))) {
+            return value.substring(1, value.length() - 1);
+        }
+        return value;
+    }
+
     private void let(final Block block, final String definition, final int number) {
         final Matcher matcher = LET.matcher(definition);
         if (!matcher.matches()) {
@@ -253,6 +336,10 @@ final class ScenarioParser {
     }
 
     private void requestLine(final Block block, final String line, final int number) {
+        if (block.callScenario != null) {
+            throw new IllegalArgumentException(("Line %d: a block with @call has no request, "
+                    + "separate the request with ###").formatted(number));
+        }
         final Matcher matcher = REQUEST_LINE.matcher(line);
         if (matcher.matches()) {
             block.method = matcher.group(1);
@@ -307,10 +394,15 @@ final class ScenarioParser {
     }
 
     private void finish(final Block block) {
+        if (block.callScenario != null) {
+            finishCall(block);
+            return;
+        }
         if (block.method == null) {
             if (block.setupName != null || !block.lets.isEmpty()) {
-                throw new IllegalArgumentException("@setup '%s' and @let need a request after them"
-                        .formatted(block.setupName == null ? "" : block.setupName));
+                throw new IllegalArgumentException(
+                        "@setup '%s' and @let need a request or @call after them".formatted(
+                                block.setupName == null ? "" : block.setupName));
             }
             return;
         }
@@ -326,6 +418,20 @@ final class ScenarioParser {
             globals.add(block.setupName);
         } else {
             requests.add(request);
+        }
+    }
+
+    private void finishCall(final Block block) {
+        final Map<String, Template> arguments = new LinkedHashMap<>();
+        block.callArguments.forEach((name, value) -> {
+            final Template template = Template.parse(value, block.callLine);
+            template.validate(visible(block));
+            arguments.put(name, template);
+        });
+        setups.add(new ScenarioCall(block.setupName, block.callLine, block.lets,
+                block.callScenario, block.callCount, arguments));
+        if (block.setupName != null) {
+            globals.add(block.setupName);
         }
     }
 
@@ -422,6 +528,43 @@ final class ScenarioParser {
                 return value;
             }
             return word();
+        }
+
+        /**
+         * @return a word, or text up to the next space outside quotes and {@code {{…}}}
+         */
+        String argument(final int number) {
+            skipSpaces();
+            final int start = position;
+            char quote = 0;
+            while (position < text.length()) {
+                final char c = text.charAt(position);
+                if (quote != 0) {
+                    if (c == quote) {
+                        quote = 0;
+                    }
+                    position++;
+                } else if (text.startsWith("{{", position)) {
+                    final int end = text.indexOf("}}", position);
+                    if (end < 0) {
+                        throw new IllegalArgumentException(
+                                "Line %d: '{{' is not closed with '}}'".formatted(number));
+                    }
+                    position = end + 2;
+                } else if (Character.isWhitespace(c)) {
+                    break;
+                } else {
+                    if (c == '"' || c == '\'') {
+                        quote = c;
+                    }
+                    position++;
+                }
+            }
+            if (quote != 0) {
+                throw new IllegalArgumentException(
+                        "Line %d: the value is missing its closing %s".formatted(number, quote));
+            }
+            return text.substring(start, position);
         }
 
         String rest() {

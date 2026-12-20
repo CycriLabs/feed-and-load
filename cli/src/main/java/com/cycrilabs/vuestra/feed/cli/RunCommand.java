@@ -24,6 +24,7 @@ import com.cycrilabs.vuestra.feed.core.run.RunHandle;
 import com.cycrilabs.vuestra.feed.core.run.RunListener;
 import com.cycrilabs.vuestra.feed.core.run.RunRequest;
 import com.cycrilabs.vuestra.feed.core.scenario.Scenario;
+import com.cycrilabs.vuestra.feed.core.scenario.ScenarioRepository;
 
 import picocli.CommandLine.Command;
 import picocli.CommandLine.ExitCode;
@@ -33,11 +34,13 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 
 @Command(name = "run", mixinStandardHelpOptions = true,
-        description = "Creates generated records of a scenario in an environment.",
+        description = { "Creates generated records of a scenario in an environment.",
+                "The scenarios it calls run first; a playbook runs once, without -n." },
         footer = { "", "Examples:",
                 "  feed-and-load run persons -n 200",
                 "  feed-and-load run transactions -n 50 -P account-id=<uuid> --report report.json",
-                "  feed-and-load run ./contracts.http -n 10" })
+                "  feed-and-load run ./contracts.http -n 10",
+                "  feed-and-load run seed-all" })
 public class RunCommand implements Callable<Integer> {
     /**
      * Exit code when the run completed but some requests failed.
@@ -91,11 +94,17 @@ public class RunCommand implements Callable<Integer> {
         final RunHandle handle;
         try {
             final Path workspace = FeedCommand.workspace(spec, config);
-            final Scenario scenario = config.scenarioRepository(workspace).resolve(scenarioId);
+            final ScenarioRepository repository = config.scenarioRepository(workspace);
+            final Scenario scenario = repository.resolve(scenarioId);
+            if (scenario.isPlaybook()
+                    && spec.commandLine().getParseResult().hasMatchedOption("--count")) {
+                throw new IllegalArgumentException(
+                        "'%s' is a playbook and runs once, remove -n".formatted(scenario.id()));
+            }
             final Environment environment = config.environmentRepository(workspace).get(
                     environmentName == null ? config.defaultEnvironment() : environmentName);
             final RunRequest request = new RunRequest(environment, scenario, count, concurrency,
-                    rate, parameters);
+                    rate, parameters, repository.load());
             final HttpClient httpClient =
                     HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
             handle = new FeedRunner(httpClient).start(request,
