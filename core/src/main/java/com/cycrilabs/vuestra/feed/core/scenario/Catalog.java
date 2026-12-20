@@ -8,7 +8,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 
 /**
- * The scenarios available at one point in time.
+ * The scenarios available at one point in time, also to be called by other scenarios.
  *
  * @param scenarios
  *         ordered by group, the ungrouped ones last, and id
@@ -68,6 +68,19 @@ public record Catalog(List<Scenario> scenarios, Map<String, String> groups,
                 .orElseGet(() -> new IllegalArgumentException(
                         "Unknown scenario '%s', known scenarios: %s".formatted(id,
                                 scenarios.stream().map(Scenario::id).sorted().toList()))));
+    }
+
+    /**
+     * Checks the {@code @call}s of a scenario against this catalog, also of one that is not part
+     * of it, e.g. a file run without importing it or a scenario being edited, which then takes the
+     * place of the one with its id.
+     *
+     * @throws IllegalArgumentException
+     *         if a called scenario is unknown or invalid, an argument is not one of its parameters
+     *         or a required one is missing, or the calls make a cycle; naming the line
+     */
+    public void check(final Scenario scenario) {
+        CallCheck.check(scenario, id -> id.equals(scenario.id()) ? scenario : get(id));
     }
 
     /**

@@ -75,6 +75,7 @@ import io.quarkiverse.desktop.awt.EdtExecutor;
 @Singleton
 public class MainWindow extends JFrame {
     private static final int LOGGED_FAILURES = 50;
+    private static final String RECORDS_HINT = "number of records to create";
     private static final int PROGRESS_REFRESH_MILLIS = 100;
     private static final DateTimeFormatter REPORT_TIMESTAMP =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
@@ -96,6 +97,7 @@ public class MainWindow extends JFrame {
     private final JComboBox<Object> scenarios = new JComboBox<>(scenarioRows);
     private final JLabel scenarioDescription = Form.hint();
     private final JSpinner count = new JSpinner(new SpinnerNumberModel(100, 1, 1_000_000, 10));
+    private final JLabel countHint = Form.hint(RECORDS_HINT);
     private final JSpinner concurrency = new JSpinner(new SpinnerNumberModel(10, 1, 500, 1));
     private final JSpinner rate = new JSpinner(new SpinnerNumberModel(0.0, 0.0, 10_000.0, 1.0));
     // Shared with the scenario editor, which previews with the same values
@@ -290,7 +292,7 @@ public class MainWindow extends JFrame {
         final Form form = Form.on(panel);
         form.row("Environment", environments, environmentDetails);
         form.row("Scenario", scenarios, scenarioDescription);
-        form.row("Records", count, Form.hint("number of records to create"));
+        form.row("Records", count, countHint);
         form.row("Concurrency", concurrency, Form.hint("requests in flight at most"));
         form.row("Rate / s", rate, Form.hint("requests started per second, 0 = no limit"));
         form.wideRow("Parameters", parameters);
@@ -353,7 +355,10 @@ public class MainWindow extends JFrame {
         if (scenario == null) {
             return;
         }
-        scenarioDescription.setText(scenario.description());
+        scenarioDescription.setText(scenario.isPlaybook()
+                ? "Playbook: " + scenario.description() : scenario.description());
+        count.setEnabled(running == null && !scenario.isPlaybook());
+        countHint.setText(scenario.isPlaybook() ? "a playbook runs once" : RECORDS_HINT);
         parameters.show(scenario);
         revalidate();
     }
@@ -434,7 +439,8 @@ public class MainWindow extends JFrame {
         final Scenario scenario;
         try {
             // The files may have been changed since they were listed
-            scenario = repository.load().get(selected.id());
+            final Catalog catalog = repository.load();
+            scenario = catalog.get(selected.id());
             final Optional<LoginSessions.Login> login =
                     sessions.login(this, selectedEnvironment());
             if (login.isEmpty()) {
@@ -443,7 +449,8 @@ public class MainWindow extends JFrame {
             request = new RunRequest(login.get().environment(), scenario,
                     ((Number) count.getValue()).intValue(),
                     ((Number) concurrency.getValue()).intValue(),
-                    ((Number) rate.getValue()).doubleValue(), parameters.valuesFor(scenario));
+                    ((Number) rate.getValue()).doubleValue(), parameters.valuesFor(scenario),
+                    catalog);
             handle = runner.start(request, login.get().tokenProvider(),
                     listener(loggedFailures));
         } catch (final IllegalArgumentException e) {
@@ -454,30 +461,53 @@ public class MainWindow extends JFrame {
 
         running = handle;
         latestProgress.set(new Progress(request.count(), 0, 0, 0));
-        append("Feeding %d %s into %s…".formatted(request.count(), scenario.id(),
-                request.environment().name()));
+        append(scenario.isPlaybook()
+                ? "Running the playbook %s in %s…".formatted(scenario.id(),
+                        request.environment().name())
+                : "Feeding %d %s into %s…".formatted(request.count(), scenario.id(),
+                        request.environment().name()));
         setRunning(true);
+        // A playbook has no records to count, only calls and setup requests
+        progressBar.setIndeterminate(scenario.isPlaybook());
         progressTimer.start();
         handle.completion().whenCompleteAsync((report, error) -> finished(report, error), edt);
     }
 
     private RunListener listener(final AtomicInteger loggedFailures) {
-        return (result, progress) -> {
-            latestProgress.accumulateAndGet(progress,
-                    (current, next) -> next.completed() > current.completed() ? next : current);
-            if (!result.successful()) {
-                final int failures = loggedFailures.incrementAndGet();
-                if (failures <= LOGGED_FAILURES) {
-                    edt.execute(() -> append(describeFailure(result)));
-                } else if (failures == LOGGED_FAILURES + 1) {
-                    edt.execute(() -> append("Further failures are only in the report."));
+        return new RunListener() {
+            @Override
+            public void onResult(final RequestResult result, final Progress progress) {
+                latestProgress.accumulateAndGet(progress, (current, next) ->
+                        next.completed() > current.completed() ? next : current);
+                if (!result.successful()) {
+                    final int failures = loggedFailures.incrementAndGet();
+                    if (failures <= LOGGED_FAILURES) {
+                        edt.execute(() -> append(describeFailure(result)));
+                    } else if (failures == LOGGED_FAILURES + 1) {
+                        edt.execute(() -> append("Further failures are only in the report."));
+                    }
                 }
+            }
+
+            @Override
+            public void onCallStarted(final RunRequest call) {
+                final String message = call.scenario().isPlaybook()
+                        ? "Calling the playbook %s…".formatted(call.scenario().id())
+                        : "Calling %s for %d record%s…".formatted(call.scenario().id(),
+                                call.count(), call.count() == 1 ? "" : "s");
+                edt.execute(() -> append(message));
+            }
+
+            @Override
+            public void onCallFinished(final RunReport report) {
+                edt.execute(() -> append("Called " + ReportFormatter.call(report)));
             }
         };
     }
 
     private void finished(final RunReport report, final Throwable error) {
         progressTimer.stop();
+        progressBar.setIndeterminate(false);
         running = null;
         setRunning(false);
         if (error != null) {
@@ -488,7 +518,12 @@ public class MainWindow extends JFrame {
         }
         lastReport = report;
         saveReport.setEnabled(true);
-        showProgress();
+        if (report.playbook()) {
+            progressBar.setValue(report.cancelled() ? 0 : progressBar.getMaximum());
+            progressBar.setString(report.cancelled() ? "Cancelled" : "Done");
+        } else {
+            showProgress();
+        }
         append(ReportFormatter.summary(report));
     }
 
@@ -522,6 +557,10 @@ public class MainWindow extends JFrame {
         if (progress == null) {
             return;
         }
+        if (progress.total() == 0) {
+            progressBar.setString("Running the playbook");
+            return;
+        }
         progressBar.setValue((int) (progress.fraction() * progressBar.getMaximum()));
         progressBar.setString("%d / %d   ok %d   failed %d%s".formatted(progress.completed(),
                 progress.total(), progress.succeeded(), progress.failed(),
@@ -531,7 +570,9 @@ public class MainWindow extends JFrame {
     private void setRunning(final boolean isRunning) {
         environments.setEnabled(!isRunning);
         scenarios.setEnabled(!isRunning);
-        count.setEnabled(!isRunning);
+        final Object selected = scenarios.getSelectedItem();
+        count.setEnabled(!isRunning
+                && !(selected instanceof final Scenario scenario && scenario.isPlaybook()));
         concurrency.setEnabled(!isRunning);
         rate.setEnabled(!isRunning);
         parameters.setEnabled(!isRunning);

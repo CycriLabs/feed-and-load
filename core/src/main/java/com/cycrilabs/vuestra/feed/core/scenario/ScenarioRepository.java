@@ -71,7 +71,26 @@ public final class ScenarioRepository {
                         e.getMessage()));
             }
         }
-        return new Catalog(scenarios, groups, problems);
+        return checkCalls(new Catalog(scenarios, groups, problems));
+    }
+
+    /**
+     * @return the catalog with the scenarios whose calls fail {@link Catalog#check(Scenario)} as
+     * problems
+     */
+    private static Catalog checkCalls(final Catalog parsed) {
+        final List<Scenario> scenarios = new ArrayList<>();
+        final List<Problem> problems = new ArrayList<>(parsed.problems());
+        for (final Scenario scenario : parsed.scenarios()) {
+            try {
+                parsed.check(scenario);
+                scenarios.add(scenario);
+            } catch (final IllegalArgumentException e) {
+                problems.add(new Problem(scenario.id(), parsed.group(scenario),
+                        scenario.origin(), e.getMessage()));
+            }
+        }
+        return new Catalog(scenarios, parsed.groups(), problems);
     }
 
     /**
@@ -93,7 +112,9 @@ public final class ScenarioRepository {
             if (!Files.isRegularFile(file)) {
                 throw new IllegalArgumentException("There is no file " + file.toAbsolutePath());
             }
-            return Scenario.load(file);
+            final Scenario scenario = Scenario.load(file);
+            load().check(scenario);
+            return scenario;
         }
         return load().get(idOrFile);
     }
@@ -147,7 +168,8 @@ public final class ScenarioRepository {
     }
 
     /**
-     * Saves the source as the scenario's file in the group, after checking that it is valid.
+     * Saves the source as the scenario's file in the group, after checking that it is valid,
+     * also its calls.
      *
      * @throws IllegalArgumentException
      *         if the source is not a valid scenario, or another group has a file for it
@@ -157,6 +179,7 @@ public final class ScenarioRepository {
         final Path file = file(id, group);
         final Scenario scenario = Scenario.parse(id, file.toString(), source);
         requireNotInOtherGroup(id, group);
+        load().check(scenario);
         Files.createDirectories(file.getParent());
         Files.writeString(file, source);
         return scenario;

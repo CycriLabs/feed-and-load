@@ -28,6 +28,7 @@ import javax.swing.border.TitledBorder;
 import com.cycrilabs.vuestra.feed.core.http.ApiClient;
 import com.cycrilabs.vuestra.feed.core.http.Json;
 import com.cycrilabs.vuestra.feed.core.scenario.FeedRequest;
+import com.cycrilabs.vuestra.feed.core.scenario.ScenarioCall;
 
 /**
  * Shows a filled-in request and, once it was sent, the response. Refreshing fills in the request
@@ -42,8 +43,11 @@ final class RequestDialog extends JDialog {
      *
      * @param requests
      *         fills in the request of a record by its number, starting with 0
+     * @param skippedCalls
+     *         the calls of the scenario that were not run, so their placeholders are left
      */
-    record Requests(String environment, LongFunction<FeedRequest> requests, ApiClient apiClient) {
+    record Requests(String environment, LongFunction<FeedRequest> requests, ApiClient apiClient,
+            List<ScenarioCall> skippedCalls) {
     }
 
     /**
@@ -195,7 +199,8 @@ final class RequestDialog extends JDialog {
     private void setBusy(final boolean busy) {
         environments.setEnabled(!busy);
         refresh.setEnabled(!busy);
-        send.setEnabled(!busy);
+        // An incomplete request still has placeholders of calls the preview does not run
+        send.setEnabled(!busy && request != null && request.complete());
     }
 
     private void refresh() {
@@ -217,10 +222,18 @@ final class RequestDialog extends JDialog {
         requestBorder.setTitle("Request of record " + sequence);
         repaint();
         response.setText("");
-        status.setText(NOT_SENT);
         send.setText("Send");
-        send.setToolTipText("Sends the request to "
-                + requests.apiClient().resolve(shown.url()));
+        if (shown.complete()) {
+            status.setText(NOT_SENT);
+            send.setEnabled(true);
+            send.setToolTipText("Sends the request to "
+                    + requests.apiClient().resolve(shown.url()));
+        } else {
+            status.setText("Not complete: the preview does not run the calls of the scenario, "
+                    + "so the placeholders using their responses are left as they are.");
+            send.setEnabled(false);
+            send.setToolTipText("The request cannot be sent, it is not complete");
+        }
     }
 
     private void send() {

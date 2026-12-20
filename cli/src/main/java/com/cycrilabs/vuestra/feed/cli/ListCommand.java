@@ -2,6 +2,7 @@ package com.cycrilabs.vuestra.feed.cli;
 
 import java.io.PrintWriter;
 import java.nio.file.Path;
+import java.util.stream.Collectors;
 
 import jakarta.inject.Inject;
 
@@ -10,6 +11,7 @@ import com.cycrilabs.vuestra.feed.core.config.EnvironmentRepository;
 import com.cycrilabs.vuestra.feed.core.config.FeedConfig;
 import com.cycrilabs.vuestra.feed.core.scenario.Catalog;
 import com.cycrilabs.vuestra.feed.core.scenario.Scenario;
+import com.cycrilabs.vuestra.feed.core.scenario.ScenarioCall;
 import com.cycrilabs.vuestra.feed.core.scenario.ScenarioParameter;
 import com.cycrilabs.vuestra.feed.core.scenario.ScenarioRepository;
 
@@ -44,7 +46,14 @@ public class ListCommand implements Runnable {
                 out.printf("  %s:%n", group.equals(ScenarioRepository.UNGROUPED)
                         ? "Ungrouped" : group);
             }
-            out.printf("%s  %-14s %s%n", indent, scenario.id(), scenario.description());
+            out.printf("%s  %-14s %s%s%n", indent, scenario.id(),
+                    scenario.isPlaybook() ? "[playbook] " : "", scenario.description());
+            if (!scenario.calls().isEmpty()) {
+                out.printf("%s    calls %s%n", indent, scenario.calls().stream()
+                        .map(ScenarioCall::scenario)
+                        .distinct()
+                        .collect(Collectors.joining(", ")));
+            }
             for (final ScenarioParameter parameter : scenario.parameters()) {
                 out.printf("%s    -P %s=…  %s%s%n", indent, parameter.name(),
                         parameter.description(), describeDefault(parameter));

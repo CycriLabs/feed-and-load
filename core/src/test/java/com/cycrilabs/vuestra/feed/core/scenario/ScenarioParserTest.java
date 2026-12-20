@@ -62,7 +62,8 @@ class ScenarioParserTest {
         assertThat(scenario.parameters().get(3).defaultValue())
                 .isEqualTo("{{$today | minusDays(30)}}");
 
-        assertThat(scenario.setups()).singleElement().satisfies(setup -> {
+        assertThat(scenario.setups()).singleElement().isInstanceOfSatisfying(
+                RequestTemplate.class, setup -> {
             assertThat(setup.setupName()).isEqualTo("persons");
             assertThat(setup.method()).isEqualTo("GET");
             assertThat(setup.line()).isEqualTo(11);
@@ -76,7 +77,7 @@ class ScenarioParserTest {
         variables.put("persons",
                 Json.MAPPER.createArrayNode().add(Json.MAPPER.createObjectNode().put("id", "p1")));
 
-        final FeedRequest setup = scenario.setups().getFirst()
+        final FeedRequest setup = ((RequestTemplate) scenario.setups().getFirst())
                 .render(new Scope(new Faker(), "ab12", 0, variables));
         assertThat(setup.url())
                 .isEqualTo("http://localhost:3333/business/query/persons?type=NATURAL");
@@ -130,8 +131,8 @@ class ScenarioParserTest {
     void sendsTheFirstRequestWithoutSeparatorAndDefaultsToGet() {
         final Scenario scenario = Scenario.parse("ping", "ping.http", "/health\n");
 
-        assertThat(scenario.request().method()).isEqualTo("GET");
-        assertThat(scenario.request().body()).isNull();
+        assertThat(scenario.request().orElseThrow().method()).isEqualTo("GET");
+        assertThat(scenario.request().orElseThrow().body()).isNull();
         assertThat(scenario.description()).isEmpty();
     }
 
@@ -182,14 +183,14 @@ class ScenarioParserTest {
                 > {% client.global.set("id", response.body.id) %}
                 """, "Line 3: response handler scripts are not supported");
         assertProblem("""
-                # @setup persons
-                GET /persons
-                """, "exactly one request without @setup, sent for every record, but has 0");
+                # @description Nothing to do
+                """, "A scenario needs a request, sent for every record, or a @call");
         assertProblem("""
                 POST /a
                 ###
                 POST /b
-                """, "but has 2");
+                """, "at most one request without @setup, sent for every record, but has 2: "
+                + "in lines 1, 3");
         assertProblem("""
                 # @param id required default=1
                 POST /a

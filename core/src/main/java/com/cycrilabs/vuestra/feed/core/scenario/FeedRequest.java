@@ -15,10 +15,23 @@ import com.cycrilabs.vuestra.feed.core.http.Json;
  *         in the order of the scenario file
  * @param body
  *         {@code null} if the request has none
+ * @param complete
+ *         {@code false} if placeholders were left as they are because their values are not known,
+ *         e.g. in a preview that does not run the calls of the scenario; such a request must not
+ *         be sent
  */
-public record FeedRequest(String method, String url, Map<String, String> headers, String body) {
+public record FeedRequest(String method, String url, Map<String, String> headers, String body,
+        boolean complete) {
     public FeedRequest {
         headers = Collections.unmodifiableMap(new LinkedHashMap<>(headers));
+    }
+
+    /**
+     * A request with all placeholders filled in.
+     */
+    public FeedRequest(final String method, final String url, final Map<String, String> headers,
+            final String body) {
+        this(method, url, headers, body, true);
     }
 
     /**
@@ -40,7 +53,7 @@ public record FeedRequest(String method, String url, Map<String, String> headers
         text.append(method).append(' ').append(url).append('\n');
         headers.forEach((name, value) -> text.append(name).append(": ").append(value).append('\n'));
         if (body != null) {
-            text.append('\n').append(Json.pretty(body)).append('\n');
+            text.append('\n').append(complete ? Json.pretty(body) : body).append('\n');
         }
         return text.toString();
     }

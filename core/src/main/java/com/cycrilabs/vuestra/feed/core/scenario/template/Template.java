@@ -90,13 +90,23 @@ public final class Template {
         }
     }
 
+    /**
+     * Fills in the placeholders. A placeholder that uses an {@link Unavailable} value is left as it
+     * is and marks the scope {@link Scope#incomplete() incomplete}.
+     */
     public String render(final Scope scope, final Escaping escaping) {
         final StringBuilder text = new StringBuilder();
         for (final Segment segment : segments) {
             switch (segment) {
                 case Text(final String value) -> text.append(value);
-                case final Placeholder placeholder ->
+                case final Placeholder placeholder -> {
+                    try {
                         text.append(Values.render(evaluate(placeholder, scope), escaping));
+                    } catch (final UnavailableValue e) {
+                        scope.unavailable(e.value());
+                        text.append(OPEN).append(placeholder.source()).append(CLOSE);
+                    }
+                }
             }
         }
         return text.toString();
@@ -104,11 +114,16 @@ public final class Template {
 
     /**
      * @return the typed value if the template is a single placeholder, e.g. a number or the JSON
-     * of a setup response, otherwise the rendered text
+     * of a setup response, otherwise the rendered text; {@link Unavailable} if the single
+     * placeholder uses such a value
      */
     public Object evaluate(final Scope scope) {
         if (segments.size() == 1 && segments.getFirst() instanceof final Placeholder placeholder) {
-            return evaluate(placeholder, scope);
+            try {
+                return evaluate(placeholder, scope);
+            } catch (final UnavailableValue e) {
+                return e.value();
+            }
         }
         return render(scope, Escaping.NONE);
     }
@@ -116,6 +131,8 @@ public final class Template {
     private static Object evaluate(final Placeholder placeholder, final Scope scope) {
         try {
             return evaluate(placeholder.expression(), scope);
+        } catch (final UnavailableValue e) {
+            throw e;
         } catch (final RuntimeException e) {
             throw new TemplateException("Line %d: {{%s}}: %s".formatted(placeholder.line(),
                     placeholder.source(), e.getMessage()), e);
@@ -125,7 +142,13 @@ public final class Template {
     private static Object evaluate(final Expression expression, final Scope scope) {
         return switch (expression) {
             case Literal(final Object value) -> value;
-            case Variable(final String name) -> scope.variable(name);
+            case Variable(final String name) -> {
+                final Object value = scope.variable(name);
+                if (value instanceof final Unavailable unavailable) {
+                    throw new UnavailableValue(unavailable);
+                }
+                yield value;
+            }
             case Call(final String name, final List<Expression> arguments) ->
                     Functions.call(name, evaluate(arguments, scope), scope);
             case Filtered(final Expression input, final String name,
@@ -163,6 +186,22 @@ public final class Template {
                 Filters.validate(name, arguments);
                 arguments.forEach(argument -> validate(argument, variables));
             }
+        }
+    }
+
+    /**
+     * Ends the evaluation of a placeholder that uses an {@link Unavailable} value.
+     */
+    private static final class UnavailableValue extends RuntimeException {
+        private final transient Unavailable value;
+
+        UnavailableValue(final Unavailable value) {
+            super(value.reason(), null, false, false);
+            this.value = value;
+        }
+
+        Unavailable value() {
+            return value;
         }
     }
 

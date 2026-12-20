@@ -32,6 +32,10 @@ class FeedCommandTest {
                 # @param account-id required uuid ID of the account to book into
                 POST /business/command/accounting/accounts/{{account-id}}/transactions
                 """);
+        Files.writeString(directory.resolve("seed.http"), """
+                # @description Seeds persons
+                # @call persons -n 2 email-domain=seed.example
+                """);
     }
 
     @Test
@@ -84,6 +88,50 @@ class FeedCommandTest {
         assertThat(imported.exitCode()).isZero();
         assertThat(workspace.resolve("scenarios/health.http")).exists();
         assertThat(launcher.launch("render", "health").exitCode()).isEqualTo(2);
+    }
+
+    @Test
+    void listsAndChecksPlaybooks(final QuarkusMainLauncher launcher) {
+        assertThat(launcher.launch("list").getOutput())
+                .contains("seed           [playbook] Seeds persons")
+                .contains("    calls persons");
+
+        final LaunchResult run = launcher.launch("run", "seed", "-n", "5");
+        assertThat(run.exitCode()).isEqualTo(2);
+        assertThat(run.getErrorOutput()).contains("'seed' is a playbook and runs once, remove -n");
+
+        final LaunchResult render = launcher.launch("render", "seed");
+        assertThat(render.exitCode()).isEqualTo(2);
+        assertThat(render.getErrorOutput())
+                .contains("'seed' is a playbook: it has no request for records to render");
+    }
+
+    @Test
+    void rendersWithoutRunningCalls(final QuarkusMainLauncher launcher) throws Exception {
+        final Path file = Files.writeString(
+                Files.createDirectories(Path.of("target/cli-test")).resolve("contracts.http"), """
+                # @setup persons
+                # @call persons -n 2
+                ###
+                POST /contracts
+
+                {"holder": "{{persons | pick | path('$.id')}}", "note": "fine"}
+                """);
+
+        final LaunchResult rendered = launcher.launch("render", file.toString());
+
+        assertThat(rendered.exitCode()).isZero();
+        assertThat(rendered.getOutput())
+                .contains("POST /contracts")
+                .contains("{\"holder\": \"{{persons | pick | path('$.id')}}\", "
+                        + "\"note\": \"fine\"}");
+        assertThat(rendered.getErrorOutput()).contains("Not run: the call of 'persons' in "
+                + "line 2. The placeholders using their responses are left as they are.");
+
+        Files.writeString(file, "# @call unicorns\n");
+        final LaunchResult unknown = launcher.launch("run", file.toString());
+        assertThat(unknown.exitCode()).isEqualTo(2);
+        assertThat(unknown.getErrorOutput()).contains("Line 1: cannot call 'unicorns'");
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.cycrilabs.vuestra.feed.core.scenario.template;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import net.datafaker.Faker;
@@ -15,6 +17,7 @@ public final class Scope {
     private final String runTag;
     private final long sequence;
     private final Map<String, Object> variables;
+    private final List<Unavailable> unavailable = new ArrayList<>();
 
     /**
      * @param runTag
@@ -61,5 +64,24 @@ public final class Scope {
 
     public void define(final String name, final Object value) {
         variables.put(name, value);
+    }
+
+    /**
+     * @return whether a placeholder was left as it is because it uses an {@link Unavailable}
+     * value
+     */
+    public boolean incomplete() {
+        return !unavailable.isEmpty();
+    }
+
+    /**
+     * @return the reasons of the {@link Unavailable} values placeholders used, in order
+     */
+    public List<String> unavailableReasons() {
+        return unavailable.stream().map(Unavailable::reason).distinct().toList();
+    }
+
+    void unavailable(final Unavailable value) {
+        unavailable.add(value);
     }
 }

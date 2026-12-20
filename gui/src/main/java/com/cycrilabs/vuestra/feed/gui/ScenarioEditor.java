@@ -21,6 +21,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
@@ -42,6 +43,7 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 
 import com.cycrilabs.vuestra.feed.core.config.Environment;
 import com.cycrilabs.vuestra.feed.core.http.ApiClient;
+import com.cycrilabs.vuestra.feed.core.run.Calls;
 import com.cycrilabs.vuestra.feed.core.run.ScenarioSession;
 import com.cycrilabs.vuestra.feed.core.scenario.Catalog;
 import com.cycrilabs.vuestra.feed.core.scenario.Scenario;
@@ -470,6 +472,11 @@ final class ScenarioEditor extends JPanel {
         try {
             scenario = Scenario.parse(editingId, "editor", source.getText());
             parameters.show(scenario);
+            if (scenario.isPlaybook()) {
+                showError("'%s' is a playbook: it has no request for records to preview"
+                        .formatted(scenario.id()));
+                return;
+            }
             values = scenario.resolveParameters(parameters.valuesFor(scenario));
             environment = host.selectedEnvironment();
         } catch (final IllegalArgumentException e) {
@@ -500,14 +507,21 @@ final class ScenarioEditor extends JPanel {
                 showError(e.getMessage());
                 return;
             }
-            showInfo("Preview of a request for " + environment);
+            showInfo("Preview of a request for " + environment + skipped(opened));
             dialog.setVisible(true);
         }, edt);
     }
 
+    private static String skipped(final RequestDialog.Requests opened) {
+        return opened.skippedCalls().isEmpty() ? "" : "; not run: " + opened.skippedCalls()
+                .stream()
+                .map(call -> "the call of '%s' in line %d".formatted(call.scenario(), call.line()))
+                .collect(Collectors.joining(", "));
+    }
+
     /**
      * Logs in to the environment, here, and sends the setup requests of the scenario, in the
-     * background.
+     * background. Calls of other scenarios are not run, as they create data.
      */
     private CompletableFuture<RequestDialog.Requests> openRequests(final Component parent,
             final Scenario scenario, final Map<String, String> values, final String name) {
@@ -528,8 +542,10 @@ final class ScenarioEditor extends JPanel {
                 new ApiClient(httpClient, environment, login.tokenProvider());
         return CompletableFuture.supplyAsync(() -> {
             try {
-                final ScenarioSession session = ScenarioSession.open(scenario, values, apiClient);
-                return new RequestDialog.Requests(environment.name(), session::next, apiClient);
+                final ScenarioSession session =
+                        ScenarioSession.open(scenario, values, apiClient, Calls.SKIP);
+                return new RequestDialog.Requests(environment.name(), session::next, apiClient,
+                        session.skippedCalls());
             } catch (final IOException e) {
                 throw new IllegalStateException(e.getMessage(), e);
             } catch (final InterruptedException e) {

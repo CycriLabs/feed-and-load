@@ -13,7 +13,8 @@ import com.cycrilabs.vuestra.feed.core.scenario.template.TemplateException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 
 /**
- * One request of a scenario file, between two {@code ###} separators.
+ * One request of a scenario file, between two {@code ###} separators: a {@code @setup} request or
+ * the request sent for every record.
  *
  * @param setupName
  *         the variable the response is bound to for a {@code @setup} request, {@code null} for
@@ -33,13 +34,21 @@ public record RequestTemplate(
         Template url,
         List<Header> headers,
         Template body
-) {
+) implements Step {
     public static final String CONTENT_TYPE = "Content-Type";
 
     /**
      * {@code # @let name = value}
      */
     public record Let(String name, Template value) {
+        /**
+         * Defines the values in the scope, in order.
+         */
+        static void evaluate(final List<Let> lets, final Scope scope) {
+            for (final Let let : lets) {
+                scope.define(let.name(), let.value().evaluate(scope));
+            }
+        }
     }
 
     public record Header(String name, Template value) {
@@ -56,15 +65,13 @@ public record RequestTemplate(
 
     /**
      * Evaluates the {@code @let}s into the scope and fills in the request. A JSON body is checked
-     * to still be valid JSON.
+     * to still be valid JSON, unless the request is not {@link FeedRequest#complete() complete}.
      *
      * @throws TemplateException
      *         if a placeholder cannot be filled in or the body is not valid JSON
      */
     public FeedRequest render(final Scope scope) {
-        for (final Let let : lets) {
-            scope.define(let.name(), let.value().evaluate(scope));
-        }
+        Let.evaluate(lets, scope);
 
         final Map<String, String> renderedHeaders = new LinkedHashMap<>();
         for (final Header header : headers) {
@@ -73,10 +80,13 @@ public record RequestTemplate(
         final String url = this.url.render(scope, Escaping.NONE).strip();
 
         if (body == null) {
-            return new FeedRequest(method, url, renderedHeaders, null);
+            return new FeedRequest(method, url, renderedHeaders, null, !scope.incomplete());
         }
         final boolean json = isJson(renderedHeaders);
         final String renderedBody = body.render(scope, json ? Escaping.JSON : Escaping.NONE);
+        if (scope.incomplete()) {
+            return new FeedRequest(method, url, renderedHeaders, renderedBody, false);
+        }
         if (json) {
             try {
                 Json.MAPPER.readTree(renderedBody);
