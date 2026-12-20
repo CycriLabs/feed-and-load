@@ -60,8 +60,11 @@ class TemplateTest {
             assertThat(render("{{$random.oneOf('a', 'b')}}")).isIn("a", "b");
             assertThat(LocalDate.parse(render("{{$random.date('2025-01-30', '2025-02-01')}}")))
                     .isBetween(LocalDate.of(2025, 1, 30), LocalDate.of(2025, 2, 1));
-            assertThat(LocalDateTime.parse(render("{{$random.dateTime('2025-01-01', '2025-01-01')}}"))
-                    .toLocalDate()).isEqualTo(LocalDate.of(2025, 1, 1));
+            final String dateTime = render("{{$random.dateTime('2025-01-01', '2025-01-01')}}");
+            // Whole seconds, as APIs often reject fractions
+            assertThat(dateTime).matches("2025-01-01T\\d{2}:\\d{2}:\\d{2}");
+            assertThat(LocalDateTime.parse(dateTime).toLocalDate())
+                    .isEqualTo(LocalDate.of(2025, 1, 1));
         });
         assertThat(render("{{$random.alphabetic(8)}}")).matches("[A-Za-z]{8}");
         assertThat(render("{{$random.hexadecimal(6)}}")).matches("[0-9a-f]{6}");
